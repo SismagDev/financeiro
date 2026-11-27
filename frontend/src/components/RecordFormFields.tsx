@@ -8,6 +8,7 @@ import type { Field, OptionLoader, Row } from "../types";
 import { AccountValueInput } from "./AccountValue";
 import { useMessageBox } from "../hooks/useMessageBox";
 import { BankPaymentFields } from "./BankPaymentFields";
+import { bankAccountLabel } from '../utils/banks';
 
 type Props = { companyId?: string; initialValueMode?: "total" | "parcela"; fields: Field[]; selectedRow: Row | null; lookups: Record<string, Row[]>; editing: boolean; fixedType?: "pagar" | "receber"; children?: ReactNode; onCreatePerson?: (values: Row) => Promise<Row>; loadOptions?: OptionLoader; onReady?: (form: HTMLFormElement) => void; onValueChange?: (values: Row) => void };
 function PersonRoles({ selectedRow }: Pick<Props, "selectedRow">) {
@@ -25,7 +26,7 @@ function SelectField({ field, selectedRow, lookups, editing, loadOptions }: Omit
     const options: [string, string][] = field.options || (lookups[field.source || ""] || []).map(item => [String(item.id),
         field.source === "lancamentos"
             ? [item.pessoa_nome || lookups.pessoas?.find(person => person.id === item.pessoa_id)?.nome, item.descricao, item.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ")
-            : String(item.nome || item.descricao || item.id)]);
+            : field.source === 'bancos' ? bankAccountLabel(item) : String(item.nome || item.descricao || item.id)]);
     return <Combobox name={field.name} label={field.label} required={field.required}
           source={field.source} loadOptions={loadOptions}
         disabled={editing && field.name === "lancamento_id"} defaultValue={String(selectedRow?.[field.name] ?? (field.options?.some(([value]) => value === "ambos") ? "ambos" : ""))} options={options}

@@ -19,6 +19,7 @@ import caixaRoutes from "./caixa/caixa.routes";
 import tiposCaixaDiarioRoutes from "./caixa/tipos-caixa-diario.routes";
 import adminRoutes from "./admin/admin.routes";
 import importacaoRoutes from "./importacao/importacao.routes";
+import conciliacaoRoutes from "./conciliacao/conciliacao.routes";
 
 import { pool } from "./db";
 import { AUTH_COOKIE_NAME, SESSION_MAX_AGE_MS } from "./auth/auth.constants";
@@ -55,6 +56,7 @@ async function startServer() {
     );
 
     app.use("/importacao/access", express.json({ limit: "12mb" }));
+    app.use("/conciliacao/importar", express.json({ limit: "8mb" }));
     app.use("/importacao/caixa-diario", express.json({ limit: "12mb" }));
     app.use(express.json({ limit: "100kb" }));
     app.use(cookieParser());
@@ -100,6 +102,7 @@ async function startServer() {
     app.use("/tipos-caixa-diario", tiposCaixaDiarioRoutes);
     app.use("/admin", adminRoutes);
     app.use("/importacao", importacaoRoutes);
+    app.use("/conciliacao", conciliacaoRoutes);
 
     app.get("/health", (_req, res) => {
         res.status(200).json({ status: "ok" });

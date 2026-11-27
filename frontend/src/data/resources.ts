@@ -117,6 +117,7 @@ export const resources: Resource[] = [
         fields: [
             { name: "descricao", label: "Nome do banco", required: true, wide: true },
             { name: "agencia", label: "Agência", maxLength: 100 },
+            { name: "codigo_bancario", label: "Código bancário (opcional)", maxLength: 20 },
             { name: "conta", label: "Conta", maxLength: 100 },
         ],
         columns: [
@@ -215,6 +216,7 @@ export const baixasResource: Resource = {
 export const pagePaths: Record<string, string> = {
     dashboard: "/",
     caixa: "/caixa",
+    conciliacao: "/conciliacao",
     lancamentos: "/lancamentos",
     pessoas: "/pessoas",
     formas: "/formas-pagamento",

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { OptionLoader, Row } from "../types";
 import { Combobox } from "./Combobox";
+import { bankAccountLabel } from '../utils/banks';
 
 export type BankPayment = { banco_id: string; forma_pagamento_id: string };
 type Props = {
@@ -16,7 +17,7 @@ export function BankPaymentFields({ banks, paymentForms, loadOptions, initial, v
         <label className="form-field full-field">Banco
             <Combobox name="banco_id" label="Banco" required={required} disabled={disabled} source="bancos" loadOptions={loadOptions}
                 value={current.banco_id} onChange={banco_id => change({ banco_id, forma_pagamento_id: "" })}
-                options={banks.map(row => [String(row.id), String(row.descricao)])} />
+                options={banks.map(row => [String(row.id), bankAccountLabel(row)])} />
         </label>
         <label className="form-field full-field">Forma de pagamento
             <Combobox key={current.banco_id} name="forma_pagamento_id" label="Forma de pagamento" required={required} disabled={disabled || !current.banco_id}

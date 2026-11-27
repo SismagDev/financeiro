@@ -35,15 +35,29 @@ export const settlementsSql = (scope = "$1", cash = false) => ["movimentacoes", 
         ${receiving ? "s.data_recebimento" : "NULL::date"} AS data_recebimento,
         ${receiving ? "NULL::date" : "s.data_movimentacao"} AS data_movimentacao,
         l.pessoa_id, l.descricao, l.tipo AS categoria, p.nome AS pessoa_nome, fp.descricao AS forma_pagamento_descricao,
-        ${cash ? "COALESCE(fp.banco_id, l.banco_id)" : "fp.banco_id"} AS banco_id, b.descricao AS banco_descricao, b.descricao AS instituicao
+        ${cash ? "CASE WHEN co.recebimento_id IS NOT NULL OR s.natureza_financeira='retencao' THEN NULL::uuid ELSE COALESCE(fp.banco_id, l.banco_id) END" : "fp.banco_id"} AS banco_id, b.descricao AS banco_descricao, ${cash ? "CASE WHEN s.natureza_financeira='retencao' THEN 'Retenção pela adquirente' ELSE COALESCE(cl.nome,b.descricao) END" : "b.descricao"} AS instituicao
         FROM ${table} s JOIN lancamentos l ON l.id = s.lancamento_id AND l.empresa_id = s.empresa_id
         ${cash ? "JOIN empresas e ON e.id = s.empresa_id" : ""}
         LEFT JOIN pessoas p ON p.id = l.pessoa_id AND p.empresa_id = l.empresa_id
         LEFT JOIN formas_pagamento fp ON fp.id = s.forma_pagamento_id AND fp.empresa_id = s.empresa_id
         LEFT JOIN bancos b ON b.id = COALESCE(fp.banco_id, l.banco_id) AND b.empresa_id = l.empresa_id
+        ${cash ? `LEFT JOIN conciliacao_origens co ON co.empresa_id=s.empresa_id AND co.recebimento_id=${receiving ? 's.id' : 'NULL::uuid'} LEFT JOIN conciliacao_locais cl ON cl.empresa_id=co.empresa_id AND cl.id=co.local_id` : ''}
         WHERE s.empresa_id = ANY(${scope}::uuid[])
         ${cash ? `AND (e.caixa_data_inicio IS NULL OR COALESCE(s.${date}, s.created_at::date) >= (e.caixa_data_inicio AT TIME ZONE 'UTC')::date)` : ""}`;
-}).join(" UNION ALL ");
+}).join(" UNION ALL ") + (cash ? ` UNION ALL
+    SELECT t.id,t.empresa_id,NULL::uuid,NULL::uuid,t.valor_centavos::numeric/100,0::numeric,0::numeric,t.created_at,
+       CASE WHEN ponta.entrada THEN 'recebimentos' ELSE 'movimentacoes' END,
+       'Transferência interna',CASE WHEN ponta.entrada THEN 'receber' ELSE 'pagar' END,
+       (ponta.data AT TIME ZONE 'UTC')::date,
+       CASE WHEN ponta.entrada THEN (ponta.data AT TIME ZONE 'UTC')::date ELSE NULL::date END,
+       CASE WHEN NOT ponta.entrada THEN (ponta.data AT TIME ZONE 'UTC')::date ELSE NULL::date END,
+       NULL::uuid,t.historico,'transferencia',NULL::text,'Transferência interna',local.banco_id,local.nome,local.nome
+    FROM conciliacao_transferencias t
+    CROSS JOIN LATERAL (VALUES (false,t.origem_id,t.saida),(true,t.destino_id,t.entrada)) ponta(entrada,local_id,data)
+    JOIN conciliacao_locais local ON local.empresa_id=t.empresa_id AND local.id=ponta.local_id
+    JOIN empresas e ON e.id=t.empresa_id
+    WHERE t.empresa_id=ANY(${scope}::uuid[]) AND ponta.data IS NOT NULL AND t.estornada_em IS NULL
+      AND (e.caixa_data_inicio IS NULL OR ponta.data>=e.caixa_data_inicio)` : "");
 
 const launchColumns = `SELECT l.*, p.nome AS pessoa_nome, pc.descricao AS plano_conta_descricao,
     GREATEST(0, l.valor - COALESCE(l.desconto, 0) + COALESCE(l.acrescimo, 0) - COALESCE(s.total, 0)) AS saldo,

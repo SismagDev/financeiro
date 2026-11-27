@@ -8,6 +8,7 @@ import { CompanySelect } from "./components/CompanySelect";
 import { companyRows, toggleCompany } from "./utils/companies";
 import { netAmount, remainingAmount, settlementPrincipal } from "./utils/accounts";
 import { accountFormSnapshot, cloneAccountValues } from "./utils/account-form";
+import { bankAccountLabel } from './utils/banks';
 import { useModalScrollLock } from "./hooks/useModalScrollLock";
 import { Icon } from "./components/Icon";
 import { baixasResource, pageFromPath, pagePaths, resources } from "./data/resources";
@@ -25,6 +26,7 @@ const loadResource = () => import("./components/ResourcePage").then(({ ResourceP
 const DashboardPage = lazy(loadDashboard);
 const CashPage = lazy(loadCash);
 const ResourcePage = lazy(loadResource);
+const ReconciliationPage = lazy(() => import('./pages/ReconciliationPage').then(m => ({ default: m.ReconciliationPage })));
 function preloadPage(page: string) {
     const load = page === "dashboard" ? loadDashboard : page === "caixa" ? loadCash : loadResource;
     void load().catch(() => { /* A navegação poderá tentar carregar novamente. */ });
@@ -522,7 +524,7 @@ function App() {
         if (version !== formVersion.current) throw new Error("A empresa ou o formulário foi alterado.");
         setLookups(previous => ({ ...previous, [key]: Array.from(new Map([...(previous[key] || []), ...result.data].map(row => [String(row.empresa_id) + ":" + row.id, row])).values()) }));
         const options: [string, string][] = result.data.map((row: Row) => [String(descriptions ? String(row.descricao).trim() : row.id),
-            source === "lancamentos" ? [row.pessoa_nome, row.descricao, row.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ") : String(row.nome || row.descricao || row.id)]);
+            source === "lancamentos" ? [row.pessoa_nome, row.descricao, row.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ") : key === 'bancos' ? bankAccountLabel(row) : String(row.nome || row.descricao || row.id)]);
         return { options, hasMore: result.meta.pagina < result.meta.paginas,
             details: key === "formas" ? Object.fromEntries(result.data.map((row: Row) => [String(row.id), String(row.banco_descricao || "Sem banco")])) : undefined };
     }, []);
@@ -952,6 +954,7 @@ function App() {
         { key: "lancamentos", title: "Contas", icon: "arrows", section: "FINANCEIRO" },
         { key: "pessoas", title: "Pessoas", icon: "users", section: "CADASTROS" },
         { key: "caixa", title: "Gestão de caixa", icon: "wallet", section: "FINANCEIRO" },
+        { key: "conciliacao", title: "Conciliação Financeira", icon: "check", section: "FINANCEIRO" },
         { key: "formas", title: "Formas de pagamento", icon: "card", section: "CADASTROS" },
         { key: "bancos", title: "Bancos", icon: "bank", section: "CADASTROS" },
         { key: "planos", title: "Planos de contas", icon: "grid", section: "CADASTROS" },
@@ -1115,11 +1118,11 @@ function App() {
                             <div className="breadcrumbs">
                                 <span>Fluxo</span>
                                 <span className="crumb-sep">/</span>
-                                <b>{resource?.title || "Visão geral"}</b>
+                                <b>{page === 'conciliacao' ? 'Conciliação Financeira' : resource?.title || "Visão geral"}</b>
                             </div>
                         </div>
                         <div className="topbar-actions">
-                            {companyFilterControl}
+                            {page !== 'conciliacao' && companyFilterControl}
                             <div className="zoom-controls" role="group" aria-label="Zoom da interface">
                                 <button type="button" aria-label="Diminuir zoom" title="Diminuir zoom" disabled={zoom <= 80} onClick={() => setZoom(value => Math.max(80, value - 10))}>−</button>
                                 <output aria-live="polite">{zoom}%</output>
@@ -1234,6 +1237,8 @@ function App() {
                                     setModal("create");
                                 }}
                             />
+                        ) : page === "conciliacao" ? (
+                            <ReconciliationPage key={selectedCompanyIds.join(',')} companies={companies} selectedCompanyIds={selectedCompanyIds}/>
                         ) : page === "caixa" ? (
                             <CashPage
                                 key={selectedCompanyIds.join(",") + ":" + companyFilter}

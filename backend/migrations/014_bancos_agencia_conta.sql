@@ -7,6 +7,8 @@ ALTER TABLE bancos
 -- Não altera cadastros existentes para resolver conflitos de unicidade.
 DO $$
 BEGIN
+    -- A 017 permite várias contas da mesma instituição. O runner reaplica migrations.
+    IF to_regclass('conciliacao_movimentos') IS NOT NULL THEN RETURN; END IF;
     IF EXISTS (
         SELECT 1 FROM bancos GROUP BY empresa_id, lower(btrim(descricao)) HAVING COUNT(*) > 1
     ) THEN
@@ -21,8 +23,11 @@ BEGIN
     END IF;
 END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS bancos_empresa_nome_unique
-    ON bancos (empresa_id, lower(btrim(descricao)));
+DO $$ BEGIN
+    IF to_regclass('conciliacao_movimentos') IS NULL THEN
+        CREATE UNIQUE INDEX IF NOT EXISTS bancos_empresa_nome_unique ON bancos (empresa_id, lower(btrim(descricao)));
+    END IF;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS bancos_empresa_agencia_conta_unique
     ON bancos (empresa_id, btrim(agencia), btrim(conta))

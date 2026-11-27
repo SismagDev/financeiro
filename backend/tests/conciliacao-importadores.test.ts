@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { importarOfx, importarCartoes, importarCsvBanco, centavos, dia, lerCsv, redeColunas } from '../src/conciliacao/importadores';
+import { sugerir } from '../src/conciliacao/correspondencias';
+const bank={agencia:'4840',conta:'273082',codigo_bancario:'341'};
+export function ofx({code='0341',branch='',account='4840273082',name='Gasolina',memo='Posto',fitid='123',value='-50.00',date='20261010120000[-3:BRT]',xml=false}:{code?:string;branch?:string;account?:string;name?:string;memo?:string;fitid?:string;value?:string;date?:string;xml?:boolean}={}) {
+    const tag=(k:string,v:string)=>`<${k}>${v}${xml?`</${k}>`:''}`;
+    return `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>${tag('CURDEF','BRL')}<BANKACCTFROM>${tag('BANKID',code)}${tag('BRANCHID',branch)}${tag('ACCTID',account)}</BANKACCTFROM><BANKTRANLIST>${tag('DTSTART','20261001')}${tag('DTEND','20261031')}<STMTTRN>${tag('TRNTYPE',Number(value)>0?'CREDIT':'DEBIT')}${tag('DTPOSTED',date)}${tag('TRNAMT',value)}${tag('FITID',fitid)}${tag('NAME',name)}${tag('MEMO',memo)}</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+}
+for(const xml of [false,true]) test(`OFX ${xml?'XML':'SGML'}: Itaú concatenado, centavos e data civil`,()=>{
+    const r=importarOfx(Buffer.from(ofx({xml})),bank);assert.equal(r.movimentos[0].valor_centavos,-5000);assert.equal(r.movimentos[0].data,'2026-10-10');assert.equal(r.movimentos[0].timestamp_original,'2026-10-10T15:00:00.000Z');
+});
+for(const [name,memo,result] of [['','Tarifa Bancária','Tarifa Bancária'],['Pix INFOMAG','Enviado','Pix INFOMAG — Enviado'],['Venda','','Venda'],['Pix','Pix','Pix']]) test(`NAME/MEMO: ${result}`,()=>assert.equal(importarOfx(Buffer.from(ofx({name,memo})),bank).movimentos[0].descricao,result));
+for(const [code,branch,account,fitid] of [['0403','0001','14353511','c6c442cc-7d9d-45cb-925a-cc476418f690'],['0542','0001','123456','987']]) test(`Banco ${code}: agência/conta separados`,()=>{
+    const r=importarOfx(Buffer.from(ofx({code,branch,account,fitid,value:'97.00',date:'20261010'})),{agencia:branch,conta:account});assert.equal(r.movimentos[0].identidade,'id:'+fitid);assert.equal(r.movimentos[0].valor_centavos,9700);
+});
+test('Windows-1252 recuperado quando UTF-8 é inválido',()=>{
+    const bytes=Buffer.from(ofx({memo:'Saída'}),'latin1');assert.equal(importarOfx(bytes,bank).movimentos[0].memo_original,'Saída');
+});
+test('FITID não depende de horário; ausência exige revisão',()=>{
+    const a=importarOfx(Buffer.from(ofx({date:'20261010000000'})),bank).movimentos[0],b=importarOfx(Buffer.from(ofx({date:'20261010120000'})),bank).movimentos[0];
+    assert.equal(a.identidade,b.identidade);assert.equal(a.assinatura,b.assinatura);assert.equal(importarOfx(Buffer.from(ofx({fitid:''})),bank).movimentos[0].revisao,true);
+});
+test('Mesmo dia/valor com IDs distintos permanece distinto; sem ID preserva multiplicidade',()=>{
+    const s=ofx({fitid:''}),block=s.match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/)![0];
+    const r=importarOfx(Buffer.from(s.replace('</BANKTRANLIST>',block+'</BANKTRANLIST>')),bank);assert.equal(r.movimentos.length,2);assert.notEqual(r.movimentos[0].identidade,r.movimentos[1].identidade);
+});
+test('Valida agência, conta, moeda, truncamento, datas e números',()=>{
+    for(const s of [ofx({account:'99999'}),ofx({branch:'1234',account:'273082'}),ofx().replace('BRL','USD'),ofx().slice(0,-6),ofx({date:'20260230'}),ofx({value:'1.001'}),ofx({value:'0'})]) assert.throws(()=>importarOfx(Buffer.from(s),bank));
+    assert.throws(()=>centavos('NaN'));assert.throws(()=>dia('2026-13-01'));assert.equal(centavos('19.797,50',','),1979750);
+});
+test('CSV: aspas, delimitador, crédito/débito e identificação assistida',()=>{
+    const bytes=Buffer.from('Dia;Histórico;Crédito;Débito;ID\r\n10/10/2026;"Pix; loja";97,00;0;x');
+    const m={decimal:',' as const,data_formato:'br' as const,agencia:'4840',conta:'273082',identificacao_confirmada:true,colunas:{data:'Dia',descricao:'Histórico',credito:'Crédito',debito:'Débito',identificador:'ID'}};
+    assert.equal(importarCsvBanco(bytes,bank,m).movimentos[0].valor_centavos,9700);assert.throws(()=>importarCsvBanco(bytes,bank,{...m,identificacao_confirmada:false}));assert.throws(()=>lerCsv(Buffer.from('a;b\n"ab'),m));
+});
+test('Adquirente genérica: mantém ausentes, status, divergência de taxas e identidades',()=>{
+    const s='data;status;bruto;liquido;mdr;ant;taxas;id;loja\n10/10/2026;aprovada;100,00;97,00;2,00;0,50;3,00;abc;1\n10/10/2026;negada;100,00;;;;;def;2';
+    const r=importarCartoes(Buffer.from(s),{decimal:',',data_formato:'br',colunas:{data:'data',status:'status',bruto:'bruto',liquido:'liquido',mdr:'mdr',antecipacao:'ant',taxas:'taxas',identificador:'id',estabelecimento:'loja'}});
+    assert.equal(r.cartoes[0].nao_discriminada_centavos,50);assert.equal(r.cartoes[0].revisao,true);assert.equal(r.cartoes[1].status,'negada');assert.equal(r.cartoes[1].liquido_centavos,null);
+});
+test('Sugestões isolam banco, sentido e valor, classificam ambiguidade',()=>{
+    const m={banco_id:'a',valor_centavos:-5000,data:'2026-10-10',descricao:'Gasolina'};
+    const c={id:'1',origem:'movimentacoes',banco_id:'a',tipo:'pagar',valor_centavos:5000,data:'2026-10-10',descricao:'Gasolina'};
+    assert.equal(sugerir(m,[c],3)[0].confianca,'Alta confiança');assert.equal(sugerir(m,[c,{...c,id:'2'}],3)[0].confianca,'Ambígua');assert.equal(sugerir(m,[{...c,banco_id:'b'}],3).length,0);
+});
+test('Taxa total sem discriminação permanece em revisão, sem inventar MDR',()=>{
+ const r=importarCartoes(Buffer.from('d;s;b;l;t;i;e\n10/10/2026;aprovada;100,00;97,00;3,00;x;loja'),{decimal:',',data_formato:'br',colunas:{data:'d',status:'s',bruto:'b',liquido:'l',taxas:'t',identificador:'i',estabelecimento:'e'}}).cartoes[0];
+ assert.equal(r.mdr_centavos,null);assert.equal(r.nao_discriminada_centavos,300);assert.equal(r.revisao,true);
+});
+for(const status of ['negada','cancelada','chargeback'])test(`Status ${status} é preservado sem aprovar recebível`,()=>{
+ const r=importarCartoes(Buffer.from(`d;s;b;l;t;i;e\n10/10/2026;${status};100,00;97,00;3,00;x;loja`),{decimal:',',data_formato:'br',colunas:{data:'d',status:'s',bruto:'b',liquido:'l',taxas:'t',identificador:'i',estabelecimento:'e'}}).cartoes[0];assert.equal(r.status,status);
+});
+test('Rede: cabeçalhos descritos, crédito/débito, dois estabelecimentos e antecipação',()=>{
+ const headers=Object.values(redeColunas);
+ const record=(values:Record<string,string>)=>headers.map(h=>values[h]||'').join(';');
+ const csv=[headers.join(';'),record({'data da venda':'10/10/2026','status da venda':'aprovada','valor da venda original':'100,00','valor líquido':'97,00','valor MDR':'2,00','valor taxa de recebimento automático':'1,00','valor total das taxas descontadas (MDR+recebimento automático)':'3,00','ID Transação':'a','número do estabelecimento':'1','modalidade':'crédito','número de parcelas':'2'}),record({'data da venda':'10/10/2026','status da venda':'aprovada','valor da venda original':'100,00','valor líquido':'98,00','valor MDR':'2,00','valor taxa de recebimento automático':'0,00','valor total das taxas descontadas (MDR+recebimento automático)':'2,00','ID Transação':'b','número do estabelecimento':'2','modalidade':'débito','número de parcelas':'1'})].join('\n');
+ const r=importarCartoes(Buffer.from(csv),{delimitador:';',decimal:',',data_formato:'br',colunas:redeColunas}).cartoes;
+ assert.equal(r.length,2);assert.equal(r[0].antecipacao_centavos,100);assert.equal(r[0].parcelas,2);assert.equal(r[1].antecipacao_centavos,0);assert.notEqual(r[0].estabelecimento,r[1].estabelecimento);assert.equal(r[0].prevista,null);
+});
+test('FITID repetido com conteúdo incompatível dentro do arquivo é rejeitado',()=>{
+ const original=ofx(),other=ofx({value:'-49.00'}).match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/)![0];
+ assert.throws(()=>importarOfx(Buffer.from(original.replace('</BANKTRANLIST>',other+'</BANKTRANLIST>')),bank),/conteúdo divergente/);
+});
+test('Rede: traço representa campo ausente, preserva zero e usa identificadores alternativos',()=>{
+ const headers=Object.values(redeColunas);
+ const record=(values:Record<string,string>)=>headers.map(h=>values[h]??'-').join(';');
+ const csv=[headers.join(';'),record({'data da venda':'10/10/2026','status da venda':'aprovada','valor da venda original':'100,00','valor líquido':'97,00','valor MDR':'3,00','valor total das taxas descontadas (MDR+recebimento automático)':'3,00','número do estabelecimento':'1','NSU/CV':'123','número da autorização (Auto)':'456'}),record({'data da venda':'10/10/2026','status da venda':'negada','valor da venda original':'100,00','número do estabelecimento':'1'})].join('\n');
+ const [approved,denied]=importarCartoes(Buffer.from(csv),{delimitador:';',decimal:',',data_formato:'br',colunas:redeColunas}).cartoes;
+ assert.equal(approved.bruto_centavos,10000,'bruto original é usado quando atualizado está ausente');
+ assert.equal(approved.antecipacao_centavos,null);assert.equal(approved.parcelas,null);
+ assert.equal(approved.identidade,'id:2026-10-10:123:456');assert.equal(approved.revisao,false);
+ assert.equal(approved.dados['valor taxa de recebimento automático'],'-','conteúdo original preservado');
+ assert.equal(denied.status,'negada');assert.equal(denied.liquido_centavos,null);assert.equal(denied.taxas_centavos,null);
+ assert.equal(denied.mdr_centavos,null);assert.equal(centavos('0,00',','),0,'zero informado permanece zero');assert.ok(denied.identidade.startsWith('sem-id:'));
+ assert.equal(denied.revisao,true);assert.throws(()=>centavos('-'),'conversão monetária estrita continua rejeitando traço');
+});
+test('Adquirente: valor inválido informa linha e coluna, sem aceitar texto arbitrário',()=>{
+ const csv='Relatório\ndata;status;bruto;liquido;id;loja\n10/10/2026;aprovada;inválido;97,00;x;1';
+ assert.throws(()=>importarCartoes(Buffer.from(csv),{cabecalho:1,decimal:',',data_formato:'br',colunas:{data:'data',status:'status',bruto:'bruto',liquido:'liquido',identificador:'id',estabelecimento:'loja'}}),/Linha 3, coluna "bruto": Valor monetário inválido: inválido/);
+});

@@ -8,7 +8,7 @@ import * as service from '../src/conciliacao/conciliacao.service';
 import { createLaunches } from '../src/lancamentos/lancamentos.service';
 import { createSettlement } from '../src/lancamentos/settlement.service';
 import { listRecords, dashboardSummary } from '../src/resources/list.service';
-import { listSchema } from '../src/conciliacao/conciliacao.schemas';
+import { listSchema, settingsSchema } from '../src/conciliacao/conciliacao.schemas';
 import { fixtureOfx } from './fixtures/conciliacao';
 
 async function run(){
@@ -145,7 +145,7 @@ async function run(){
         await service.salvarLocal(e,user,{nome:'Trânsito Rede',tipo:'adquirente',adquirente_id:rede.id});
         const groupCsv=['data;status;bruto;liquido;mdr;taxas;id;loja;prevista',
             ...Array.from({length:50},(_,i)=>`01/09/2026;aprovada;200,00;200,00;0,00;0,00;filler-${i};rede-loja;12/10/2026`),
-            ...['50,00','30,00','17,00'].map((v,i)=>`10/10/2026;aprovada;${v};${v};0,00;0,00;grupo-${i};rede-loja;12/10/2026`)].join('\n');
+            ...['50,00','30,00','17,00'].map((v,i)=>`10/10/2026;aprovada;${['51,00','31,00','18,00'][i]};${v};1,00;1,00;grupo-${i};rede-loja;12/10/2026`)].join('\n');
         const groupInput={...cardInput,adquirente_id:rede.id,arquivo:Buffer.from(groupCsv).toString('base64'),mapeamento:{...cardInput.mapeamento,colunas:{...cardInput.mapeamento.colunas,prevista:'prevista'}}};
         const groupPreview=await service.importar(e,user,groupInput);await service.importar(e,user,{...groupInput,confirmar:true,previa_hash:groupPreview.previa_hash});
         const firstPage=await service.listarCartoes(e,{...q,busca:'Rede',modo:'cartoes'});assert.equal(firstPage.length,50);
@@ -170,8 +170,20 @@ async function run(){
             const expected=[...group].sort((a,b)=>score(b.id)-score(a.id)||new Date(a.data).getTime()-new Date(b.data).getTime()||a.id.localeCompare(b.id));
             assert.deepEqual(group.map(row=>row.id),expected.map(row=>row.id),'pontuação decrescente com data e ID como desempates');
         }
-        await service.vincular(e,user,suggestion.cartoes.map(c=>({movimento_id:groupMovement.id,cartao_id:c.id,valor_centavos:c.disponivel})));
+        const cardAllocations = suggestion.cartoes.map(c=>({movimento_id:groupMovement.id,cartao_id:c.id,valor_centavos:c.disponivel}));
+        await assert.rejects(service.vincular(e,user,cardAllocations),/Escolha o plano de despesas/);
+        assert.equal((await service.listar(e,groupQuery)).movimentos.length,1,'repasse sem plano é revertido');
+        await service.salvarConfig(e,user,settingsSchema.parse({plano_taxas_id:plan}));
+        await service.vincular(e,user,cardAllocations);
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,0,'confirmar composição remove depósito das pendências');
+        const cardIds = cardAllocations.map(a=>a.cartao_id);
+        const fees = (await pool.query(`SELECT t.valor_centavos,m.natureza_financeira,m.banco_id,l.plano_conta_id
+            FROM conciliacao_taxas t JOIN movimentacoes m ON m.empresa_id=t.empresa_id AND m.id=t.movimentacao_id
+            JOIN lancamentos l ON l.empresa_id=t.empresa_id AND l.id=t.lancamento_id
+            WHERE t.empresa_id=$1 AND t.cartao_id=ANY($2::uuid[])`,[e,cardIds])).rows;
+        assert.equal(fees.length,3);
+        assert.ok(fees.every(f=>Number(f.valor_centavos)===100&&f.natureza_financeira==='retencao'&&f.banco_id===null&&f.plano_conta_id===plan));
+        assert.equal((await service.contabilizarTaxas(e,user,{cartoes:cardIds,plano_conta_id:plan,retencao_confirmada:true,agrupamento:'diario'})).contas_criadas,0);
         console.log('OK: migration idempotente, várias contas Itaú, prévia/repetição, isolamento, sugestões, concorrência real de importação/alocação, parcialidade, reversão, proteção de baixas/formas, lançamento rápido.');
         console.log('OK: bruto 100 → retenção 3 → repasse 97 → trânsito zero; nenhuma receita duplicada ou saída fictícia; estorno do repasse; depósito físico com disponibilidade; Gestão de Caixa e dashboard.');
         console.log('OK: busca por adquirente nas listas/indicadores, depósito genérico, sugestões de cartão sem escrita, composição além da página e confirmação pelo vínculo transacional existente.');

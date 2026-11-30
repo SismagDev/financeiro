@@ -141,9 +141,29 @@ export const redeColunas: Record<string, string> = { data: 'data da venda', stat
     liquido: 'valor líquido', mdr: 'valor MDR', antecipacao: 'valor taxa de recebimento automático', taxas: 'valor total das taxas descontadas (MDR+recebimento automático)',
     identificador: 'ID Transação', tid: 'TID', nsu: 'NSU/CV', autorizacao: 'número da autorização (Auto)', estabelecimento: 'número do estabelecimento',
     bandeira: 'bandeira', modalidade: 'modalidade', parcelas: 'número de parcelas', lote: 'resumo de vendas/número do lote', mdr_percentual: 'taxa MDR' };
-export function importarCartoes(buffer: Buffer, mapping: Mapeamento): { cartoes: CartaoImportado[]; metadados: Record<string, unknown>; alertas: string[] } {
+function dataRede(value: string) {
+    const partes = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?=$|[ T])/.exec(value);
+    const iso = partes ? `${partes[3]}-${partes[2].padStart(2, '0')}-${partes[1].padStart(2, '0')}${value.slice(partes[0].length)}` : value;
+    if (!/^\d{4}-\d{2}-\d{2}(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) {
+        return fail(`Data inválida: ${value || '(vazia)'}`);
+    }
+    return dia(iso);
+}
+
+export function importarCartoes(buffer: Buffer, mapping: Mapeamento, formato?: 'rede') {
     const csv = lerCsv(buffer, mapping), fallback = new Map<string, number>();
-    const cartoes = csv.rows.map((raw, i): CartaoImportado => {
+    const headers = new Map(csv.headers.map(header => [normalizar(header), header]));
+    const mappedDate = normalizar(mapping.colunas.data ?? '');
+    const saleDateColumn = headers.get(mappedDate) ?? (formato === 'rede' && mappedDate === redeColunas.data
+        ? headers.get('data venda') ?? headers.get('data de venda') : undefined);
+    if (!saleDateColumn) {
+        return fail(formato === 'rede'
+            ? 'Coluna de data da venda não encontrada. Confira se o arquivo é um relatório de vendas da Rede. Se o cabeçalho for diferente, use CSV com mapeamento e indique a coluna Data da venda.'
+            : 'Coluna de data da venda não encontrada. Confira o campo Data da venda no mapeamento CSV.');
+    }
+    const linhas: number[] = [];
+    let negadas = 0;
+    const cartoes = csv.rows.flatMap((raw, i): CartaoImportado[] => {
         const row = Object.fromEntries(Object.entries(raw).map(([k, v]) => [normalizar(k), v]));
         const field = (key: string) => {
             const value = row[normalizar(mapping.colunas[key] ?? '')] ?? '';
@@ -151,19 +171,27 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento): { cartoes:
             // O registro bruto mantém o marcador; valores negativos continuam monetários.
             return value === '-' ? '' : value;
         };
+        const statusRaw = normalizar(field('status'));
+        if (/negad|denied|recusad/.test(statusRaw)) {
+            negadas++;
+            return [];
+        }
+        const status = /^(aprovada|aprovado|approved|paga|pago|liquidada)$/.test(statusRaw) ? 'aprovada' : /chargeback/.test(statusRaw) ? 'chargeback' : /cancel|estorn|reembols/.test(statusRaw) ? 'cancelada' : 'revisao';
+        const parseField = <T>(column: string, parse: () => T) => {
+            try { return parse(); }
+            catch (e) {
+                if (!(e instanceof SettlementError)) throw e;
+                return fail(`Linha ${i + 2 + (mapping.cabecalho ?? 0)}, coluna "${column}": ${e.message}`);
+            }
+        };
+        const parseDate = (value: string) => formato === 'rede' ? dataRede(value) : dia(value, mapping.data_formato);
         const amount = (key: string) => {
             const value = field(key);
             if (value === '') return null;
-            try { return centavos(value, mapping.decimal); }
-            catch (e) {
-                if (!(e instanceof SettlementError)) throw e;
-                return fail(`Linha ${i + 2 + (mapping.cabecalho ?? 0)}, coluna "${mapping.colunas[key]}": ${e.message}`);
-            }
+            return parseField(mapping.colunas[key], () => centavos(value, mapping.decimal));
         };
-        const data = dia(field('data'), mapping.data_formato), estabelecimento = field('estabelecimento');
+        const data = parseField(saleDateColumn, () => parseDate(raw[saleDateColumn])), estabelecimento = field('estabelecimento');
         if (!estabelecimento) return fail(`Linha ${i + 2}: mapeie o estabelecimento`);
-        const statusRaw = normalizar(field('status'));
-        const status = /^(aprovada|aprovado|approved|paga|pago|liquidada)$/.test(statusRaw) ? 'aprovada' : /negad|denied|recusad/.test(statusRaw) ? 'negada' : /chargeback/.test(statusRaw) ? 'chargeback' : /cancel|estorn|reembols/.test(statusRaw) ? 'cancelada' : 'revisao';
         const bruto = amount('atualizado') ?? amount('bruto'), liquido = amount('liquido'), mdr = amount('mdr'), antecipacao = amount('antecipacao'), outras = amount('outras');
         const total = amount('taxas'); const alertas: string[] = [];
         const componentes = mdr === null && antecipacao === null && outras === null ? null : (mdr ?? 0) + (antecipacao ?? 0) + (outras ?? 0);
@@ -178,11 +206,14 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento): { cartoes:
         const assinatura = hash(JSON.stringify(normalized)), occurrence = (fallback.get(assinatura) ?? 0) + 1; fallback.set(assinatura, occurrence);
         if (!stable) alertas.push('Sem identificador estável: revisão obrigatória');
         if (status === 'revisao') alertas.push('Status não reconhecido; mapeie/revise antes de usar como recebível');
-        return { identidade: stable ? `id:${stable}` : `sem-id:${assinatura}:${occurrence}`, assinatura, estabelecimento, data,
-            prevista: field('prevista') ? dia(field('prevista'), mapping.data_formato) : null, status, bruto_centavos: bruto, liquido_centavos: liquido,
+        linhas.push(i + 1);
+        return [{ identidade: stable ? `id:${stable}` : `sem-id:${assinatura}:${occurrence}`, assinatura, estabelecimento, data,
+            prevista: field('prevista') ? parseField(mapping.colunas.prevista, () => parseDate(field('prevista'))) : null, status, bruto_centavos: bruto, liquido_centavos: liquido,
             mdr_centavos: mdr, antecipacao_centavos: antecipacao, outras_centavos: outras, taxas_centavos: taxas, nao_discriminada_centavos: naoDiscriminada,
             bandeira: field('bandeira'), modalidade: field('modalidade'), parcelas: field('parcelas') ? +field('parcelas') : null,
-            dados: raw, alertas, revisao: alertas.length > 0 || (liquido ?? 0) < 0 || (taxas ?? 0) < 0 };
+            dados: raw, alertas, revisao: alertas.length > 0 || (liquido ?? 0) < 0 || (taxas ?? 0) < 0 }];
     });
-    return { cartoes, metadados: { mapeamento: mapping, colunas: csv.headers }, alertas: ['Sem contrato configurado, a coerência matemática não comprova a taxa contratual. Datas de repasse ausentes não são inferidas.'] };
+    const alertas = ['Sem contrato configurado, a coerência matemática não comprova a taxa contratual. Datas de repasse ausentes não são inferidas.'];
+    if (negadas) alertas.unshift(negadas === 1 ? '1 venda negada será ignorada.' : `${negadas} vendas negadas serão ignoradas.`);
+    return { cartoes, linhas, metadados: { mapeamento: mapping, colunas: csv.headers }, alertas };
 }

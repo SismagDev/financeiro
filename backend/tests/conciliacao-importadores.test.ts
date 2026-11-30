@@ -34,10 +34,11 @@ test('CSV: aspas, delimitador, crédito/débito e identificação assistida',()=
     const m={decimal:',' as const,data_formato:'br' as const,agencia:'4840',conta:'273082',identificacao_confirmada:true,colunas:{data:'Dia',descricao:'Histórico',credito:'Crédito',debito:'Débito',identificador:'ID'}};
     assert.equal(importarCsvBanco(bytes,bank,m).movimentos[0].valor_centavos,9700);assert.throws(()=>importarCsvBanco(bytes,bank,{...m,identificacao_confirmada:false}));assert.throws(()=>lerCsv(Buffer.from('a;b\n"ab'),m));
 });
-test('Adquirente genérica: mantém ausentes, status, divergência de taxas e identidades',()=>{
-    const s='data;status;bruto;liquido;mdr;ant;taxas;id;loja\n10/10/2026;aprovada;100,00;97,00;2,00;0,50;3,00;abc;1\n10/10/2026;negada;100,00;;;;;def;2';
+test('Adquirente genérica: ignora negadas antes de validar os valores e preserva o número do registro',()=>{
+    const s='data;status;bruto;liquido;mdr;ant;taxas;id;loja\n-;Negada;inválido;;;;;def;\n10/10/2026;aprovada;100,00;97,00;2,00;0,50;3,00;abc;1';
     const r=importarCartoes(Buffer.from(s),{decimal:',',data_formato:'br',colunas:{data:'data',status:'status',bruto:'bruto',liquido:'liquido',mdr:'mdr',antecipacao:'ant',taxas:'taxas',identificador:'id',estabelecimento:'loja'}});
-    assert.equal(r.cartoes[0].nao_discriminada_centavos,50);assert.equal(r.cartoes[0].revisao,true);assert.equal(r.cartoes[1].status,'negada');assert.equal(r.cartoes[1].liquido_centavos,null);
+    assert.equal(r.cartoes[0].nao_discriminada_centavos,50);assert.equal(r.cartoes[0].revisao,true);
+    assert.equal(r.cartoes.length,1);assert.deepEqual(r.linhas,[2]);assert.match(r.alertas[0],/1 venda negada/);
 });
 test('Sugestões isolam banco, sentido e valor, classificam ambiguidade',()=>{
     const m={banco_id:'a',valor_centavos:-5000,data:'2026-10-10',descricao:'Gasolina'};
@@ -48,7 +49,7 @@ test('Taxa total sem discriminação permanece em revisão, sem inventar MDR',()
  const r=importarCartoes(Buffer.from('d;s;b;l;t;i;e\n10/10/2026;aprovada;100,00;97,00;3,00;x;loja'),{decimal:',',data_formato:'br',colunas:{data:'d',status:'s',bruto:'b',liquido:'l',taxas:'t',identificador:'i',estabelecimento:'e'}}).cartoes[0];
  assert.equal(r.mdr_centavos,null);assert.equal(r.nao_discriminada_centavos,300);assert.equal(r.revisao,true);
 });
-for(const status of ['negada','cancelada','chargeback'])test(`Status ${status} é preservado sem aprovar recebível`,()=>{
+for(const status of ['cancelada','chargeback'])test(`Status ${status} é preservado sem aprovar recebível`,()=>{
  const r=importarCartoes(Buffer.from(`d;s;b;l;t;i;e\n10/10/2026;${status};100,00;97,00;3,00;x;loja`),{decimal:',',data_formato:'br',colunas:{data:'d',status:'s',bruto:'b',liquido:'l',taxas:'t',identificador:'i',estabelecimento:'e'}}).cartoes[0];assert.equal(r.status,status);
 });
 test('Rede: cabeçalhos descritos, crédito/débito, dois estabelecimentos e antecipação',()=>{
@@ -66,16 +67,29 @@ test('Rede: traço representa campo ausente, preserva zero e usa identificadores
  const headers=Object.values(redeColunas);
  const record=(values:Record<string,string>)=>headers.map(h=>values[h]??'-').join(';');
  const csv=[headers.join(';'),record({'data da venda':'10/10/2026','status da venda':'aprovada','valor da venda original':'100,00','valor líquido':'97,00','valor MDR':'3,00','valor total das taxas descontadas (MDR+recebimento automático)':'3,00','número do estabelecimento':'1','NSU/CV':'123','número da autorização (Auto)':'456'}),record({'data da venda':'10/10/2026','status da venda':'negada','valor da venda original':'100,00','número do estabelecimento':'1'})].join('\n');
- const [approved,denied]=importarCartoes(Buffer.from(csv),{delimitador:';',decimal:',',data_formato:'br',colunas:redeColunas}).cartoes;
+ const {cartoes,alertas}=importarCartoes(Buffer.from(csv),{delimitador:';',decimal:',',data_formato:'br',colunas:redeColunas},'rede');
+ const [approved]=cartoes;
  assert.equal(approved.bruto_centavos,10000,'bruto original é usado quando atualizado está ausente');
  assert.equal(approved.antecipacao_centavos,null);assert.equal(approved.parcelas,null);
  assert.equal(approved.identidade,'id:2026-10-10:123:456');assert.equal(approved.revisao,false);
  assert.equal(approved.dados['valor taxa de recebimento automático'],'-','conteúdo original preservado');
- assert.equal(denied.status,'negada');assert.equal(denied.liquido_centavos,null);assert.equal(denied.taxas_centavos,null);
- assert.equal(denied.mdr_centavos,null);assert.equal(centavos('0,00',','),0,'zero informado permanece zero');assert.ok(denied.identidade.startsWith('sem-id:'));
- assert.equal(denied.revisao,true);assert.throws(()=>centavos('-'),'conversão monetária estrita continua rejeitando traço');
+ assert.equal(cartoes.length,1);assert.match(alertas[0],/1 venda negada/);
+ assert.equal(centavos('0,00',','),0,'zero informado permanece zero');assert.throws(()=>centavos('-'),'conversão monetária estrita continua rejeitando traço');
 });
 test('Adquirente: valor inválido informa linha e coluna, sem aceitar texto arbitrário',()=>{
  const csv='Relatório\ndata;status;bruto;liquido;id;loja\n10/10/2026;aprovada;inválido;97,00;x;1';
  assert.throws(()=>importarCartoes(Buffer.from(csv),{cabecalho:1,decimal:',',data_formato:'br',colunas:{data:'data',status:'status',bruto:'bruto',liquido:'liquido',identificador:'id',estabelecimento:'loja'}}),/Linha 3, coluna "bruto": Valor monetário inválido: inválido/);
+});
+test('Rede: aceita datas brasileiras e ISO, preservando o dia informado no relatório',()=>{
+ const csv='Data Venda;Número do estabelecimento\n7/11/2026 8:30;1\n2026-11-08T23:59:00-03:00;1';
+ const parsed=importarCartoes(Buffer.from(csv),{delimitador:';',data_formato:'br',colunas:redeColunas},'rede');
+ assert.deepEqual(parsed.cartoes.map(c=>c.data),['2026-11-07','2026-11-08']);
+});
+test('Rede: datas ausentes ou inválidas identificam o problema sem descartar a venda',()=>{
+ const mapping={delimitador:';',colunas:redeColunas};
+ for(const value of ['31/02/2026','-','2026-11-08texto']){
+  const csv=`Data da venda;Número do estabelecimento\n${value};1`;
+  assert.throws(()=>importarCartoes(Buffer.from(csv),mapping,'rede'),/Linha 2, coluna "Data da venda": Data inválida/);
+ }
+ assert.throws(()=>importarCartoes(Buffer.from('Data do repasse;Número do estabelecimento\n08/11/2026;1'),mapping,'rede'),/Coluna de data da venda não encontrada/);
 });

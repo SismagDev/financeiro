@@ -40,7 +40,7 @@ export async function importar(empresa: string, usuario: string, input: ImportIn
         if (input.adquirente_id) await referencia(client,empresa,'conciliacao_adquirentes',input.adquirente_id);
         const mapping = input.formato === 'rede' ? { delimitador: ';', decimal: ',' as const, data_formato: 'br' as const, colunas: redeColunas, ...input.mapeamento } : input.mapeamento;
         if (input.formato !== 'ofx' && !mapping) error('Informe o mapeamento CSV',400);
-        const parsed = bank ? input.formato === 'ofx' ? importarOfx(bytes,bank) : importarCsvBanco(bytes,bank,mapping!) : importarCartoes(bytes,mapping!);
+        const parsed = bank ? input.formato === 'ofx' ? importarOfx(bytes,bank) : importarCsvBanco(bytes,bank,mapping!) : importarCartoes(bytes,mapping!,input.formato === 'rede' ? 'rede' : undefined);
         const records = 'movimentos' in parsed ? parsed.movimentos : parsed.cartoes;
         const table = bank ? 'conciliacao_movimentos' : 'conciliacao_cartoes';
         const scopeField = bank ? 'banco_id' : 'adquirente_id', scopeId = input.banco_id ?? input.adquirente_id;
@@ -49,15 +49,16 @@ export async function importar(empresa: string, usuario: string, input: ImportIn
         const seen = new Map<string,string>();
         const sameFile=(await client.query('SELECT 1 FROM conciliacao_anexos WHERE empresa_id=$1 AND hash=$2 AND banco_id IS NOT DISTINCT FROM $3::uuid AND adquirente_id IS NOT DISTINCT FROM $4::uuid',[empresa,fileHash,input.banco_id??null,input.adquirente_id??null])).rowCount;
         const report = records.map((r,index) => {
+            const linha = 'linhas' in parsed ? parsed.linhas[index] : index + 1;
             const key = `${'estabelecimento' in r ? r.estabelecimento : ''}:${r.identidade}`, previous = map.get(key) ?? seen.get(key);
             seen.set(key,r.assinatura);
             let status = previous ? previous === r.assinatura ? 'existente' : 'conflito' : 'novo';
             if(r.identidade.startsWith('sem-id:') && previous && !sameFile) {
-                const resolution=input.resolucoes?.[String(index+1)];
+                const resolution=input.resolucoes?.[String(linha)];
                 status=resolution??'ambiguo';
-                if(resolution==='novo') r={...r,identidade:`manual:${fileHash}:${index+1}`};
+                if(resolution==='novo') r={...r,identidade:`manual:${fileHash}:${linha}`};
             }
-            return { linha:index+1, status, registro:r };
+            return { linha, status, registro:r };
         });
         const repeated = (await client.query('SELECT id FROM conciliacao_anexos WHERE empresa_id=$1 AND categoria=$2 AND hash=$3 AND banco_id IS NOT DISTINCT FROM $4::uuid AND adquirente_id IS NOT DISTINCT FROM $5::uuid', [empresa,input.categoria,fileHash,input.banco_id ?? null,input.adquirente_id ?? null])).rows[0];
         // O digest inclui cadastro atual, parser e conflitos: alteração entre prévia e confirmação exige nova revisão.
@@ -153,9 +154,9 @@ export async function listar(empresa: string, q: ListInput) {
                 AND COALESCE(c.prevista,c.data)::date BETWEEN $3::date-$5::int AND $4::date+$5::int
             ORDER BY c.data,c.id LIMIT 5001`,[empresa,[...new Set(movimentos.map(m=>m.banco_id))],movimentos[0].data,movimentos[movimentos.length-1].data,config.dias_tolerancia])).rows : [];
         const sugestoesCartoes = sugerirCartoes(movimentos.map(m=>({...m,data:new Date(m.data).toISOString(),valor_centavos:Number(m.valor_centavos),disponivel:Number(m.disponivel)})),
-            cardPool.map((c):RecebivelCandidato=>({...c,data:new Date(c.data).toISOString(),prevista:c.prevista?new Date(c.prevista).toISOString():null,disponivel:Number(c.disponivel)})),config.dias_tolerancia,cardPool.length>5000);
+            cardPool.map((c):RecebivelCandidato=>({...c,data:new Date(c.data).toISOString(),prevista:c.prevista?new Date(c.prevista).toISOString():null,disponivel:Number(c.disponivel)})),config.dias_tolerancia,cardPool.length>5000,config.bandeiras_rede);
         // A prioridade considera todo o filtro antes do recorte de página; a data desempata dentro de cada grupo.
-        const pagina = ordenarMovimentos(movimentos,q.modo === 'cartoes' ? sugestoesCartoes : suggestions).slice(offset,offset+50);
+        const pagina = ordenarMovimentos(movimentos,q.modo === 'cartoes' ? sugestoesCartoes : suggestions,q.modo === 'cartoes').slice(offset,offset+50);
         const idsPagina = new Set(pagina.map(m=>m.id));
         // Os campos brutos ficam restritos aos cinquenta registros retornados, preservando o contrato da API.
         const dadosPagina = pagina.length ? (await client.query(`${bankSql} SELECT * FROM filtered WHERE id=ANY($6::uuid[]) ORDER BY array_position($6::uuid[],id)`,[...params.slice(0,5),pagina.map(m=>m.id)])).rows : [];
@@ -167,6 +168,7 @@ export async function listar(empresa: string, q: ListInput) {
 }
 export async function vincular(empresa: string, usuario: string, alocacoes: z.infer<typeof allocationSchema>[]) {
     return transacao(empresa,async client=>{
+        const cartoes = new Set<string>();
         for(const a of alocacoes) {
             const link=await inserirVinculo(client,empresa,usuario,a);
             if(a.cartao_id) {
@@ -178,6 +180,28 @@ export async function vincular(empresa: string, usuario: string, alocacoes: z.in
                 if(!destino) destino=(await client.query("INSERT INTO conciliacao_locais(empresa_id,nome,tipo,banco_id) SELECT empresa_id,descricao||' · '||agencia||'/'||conta,'banco',id FROM bancos WHERE empresa_id=$1 AND id=$2 RETURNING id",[empresa,m.banco_id])).rows[0];
                 const t=(await client.query(`INSERT INTO conciliacao_transferencias(empresa_id,origem_id,destino_id,valor_centavos,saida,entrada,historico,usuario_id) VALUES($1,$2,$3,$4,$5,$5,'Repasse da adquirente',$6) RETURNING id`,[empresa,origem.id,destino.id,a.valor_centavos,m.data,usuario])).rows[0];
                 await client.query('INSERT INTO conciliacao_repasses(empresa_id,vinculo_id,transferencia_id) VALUES($1,$2,$3)',[empresa,link.id,t.id]);
+                cartoes.add(a.cartao_id);
+            }
+        }
+        if (cartoes.size) {
+            const { rows: pendentes } = await client.query<{ id: string; retencao_comprovada: boolean }>(`
+                SELECT c.id, COALESCE(c.bruto_centavos-c.liquido_centavos=c.taxas_centavos,false) retencao_comprovada
+                FROM conciliacao_cartoes c
+                WHERE c.empresa_id=$1 AND c.id=ANY($2::uuid[]) AND c.taxas_centavos > (
+                    SELECT COALESCE(SUM(t.valor_centavos),0) FROM conciliacao_taxas t
+                    WHERE t.empresa_id=c.empresa_id AND t.cartao_id=c.id
+                ) AND c.liquido_centavos <= (
+                    SELECT COALESCE(SUM(v.valor_centavos),0) FROM conciliacao_vinculos v
+                    WHERE v.empresa_id=c.empresa_id AND v.cartao_id=c.id AND v.desfeito_em IS NULL
+                )`, [empresa, [...cartoes]]);
+            if (pendentes.length) {
+                const { plano_taxas_id } = await configurar(client, empresa);
+                if (!plano_taxas_id) return error('Escolha o plano de despesas em Configurações → Contabilização automática de taxas antes de vincular este repasse.');
+                if (pendentes.some(c => !c.retencao_comprovada)) error('Confira o valor bruto, o líquido e as taxas no relatório antes de vincular este repasse.');
+                await registrarTaxas(client, empresa, usuario, {
+                    cartoes: pendentes.map(c => c.id), plano_conta_id: plano_taxas_id,
+                    retencao_confirmada: true, agrupamento: 'diario',
+                });
             }
         }
         await auditar(client,empresa,usuario,'vincular',alocacoes); return {quantidade:alocacoes.length};
@@ -271,44 +295,49 @@ export async function salvarLocal(empresa:string,usuario:string,input:z.infer<ty
 export async function salvarConfig(empresa:string,usuario:string,input:z.infer<typeof settingsSchema>) {
     return transacao(empresa,async client=>{
         for(const c of input.contratos) await referencia(client,empresa,'conciliacao_adquirentes',c.adquirente_id);
+        if (input.plano_taxas_id) {
+            const plano = await client.query("SELECT 1 FROM planos_contas WHERE empresa_id=$1 AND id=$2 AND tipo IN ('pagar','ambos')", [empresa,input.plano_taxas_id]);
+            if (!plano.rowCount) error('Selecione um plano de despesas desta empresa.');
+        }
         const old=await configurar(client,empresa);
         await client.query(`INSERT INTO conciliacao_config(empresa_id,dados) VALUES($1,$2) ON CONFLICT(empresa_id) DO UPDATE SET dados=excluded.dados,updated_at=now()`,[empresa,JSON.stringify(input)]);
         await auditar(client,empresa,usuario,'configuracao',{antes:old,depois:input});return input;
     });
 }
 export async function contabilizarTaxas(empresa:string,usuario:string,input:z.infer<typeof feeSchema>) {
-    return transacao(empresa,async client=>{
-        const cards=(await client.query('SELECT * FROM conciliacao_cartoes WHERE empresa_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[empresa,[...new Set(input.cartoes)]])).rows;
-        if(cards.length!==new Set(input.cartoes).size) error('Uma venda não pertence à empresa');
-        const groups=new Map<string,{descricao:string;data:string;plano:string;centavos:number;items:{id:string;categoria:string;valor:number}[]}>();
-        for(const c of cards) {
-            if(c.status!=='aprovada' || c.revisao || Number(c.taxas_centavos)<0) error('Taxas em revisão ou venda não aprovada: não é possível contabilizar');
-            const date=new Date(c.data).toISOString().slice(0,10);
-            const amounts:Record<string,number>={mdr:Number(c.mdr_centavos??0),antecipacao:Number(c.antecipacao_centavos??0),outras:Number(c.outras_centavos??0),nao_discriminada:Number(c.nao_discriminada_centavos??0)};
-            if(Object.values(amounts).reduce((a,b)=>a+b,0)!==Number(c.taxas_centavos)) error('Taxas não discriminadas: revise o relatório antes de contabilizar');
-            for(const [categoria,valor] of Object.entries(amounts)) {
-                if(valor<=0) continue;
-                if((await client.query('SELECT 1 FROM conciliacao_taxas WHERE empresa_id=$1 AND cartao_id=$2 AND categoria=$3',[empresa,c.id,categoria])).rowCount) continue;
-                const plano=input.planos?.[categoria as keyof NonNullable<typeof input.planos>]??input.plano_conta_id;
-                const period=input.agrupamento==='mensal'?date.slice(0,7)+'-01':date;
-                const key=[period,c.adquirente_id,c.estabelecimento,c.bandeira,c.modalidade,categoria,plano].join('|');
-                let g=groups.get(key);if(!g) {g={descricao:`${categoria.toUpperCase()} — ${c.estabelecimento} — ${c.bandeira??''} ${c.modalidade??''} — ${period}`,data:period,plano,centavos:0,items:[]};groups.set(key,g);}
-                g.centavos+=valor;g.items.push({id:c.id,categoria,valor});
-            }
+    return transacao(empresa,client=>registrarTaxas(client,empresa,usuario,input));
+}
+async function registrarTaxas(client:PoolClient,empresa:string,usuario:string,input:z.infer<typeof feeSchema>) {
+    const cards=(await client.query('SELECT * FROM conciliacao_cartoes WHERE empresa_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[empresa,[...new Set(input.cartoes)]])).rows;
+    if(cards.length!==new Set(input.cartoes).size) error('Uma venda não pertence à empresa');
+    const groups=new Map<string,{descricao:string;data:string;plano:string;centavos:number;items:{id:string;categoria:string;valor:number}[]}>();
+    for(const c of cards) {
+        if(c.status!=='aprovada' || c.revisao || Number(c.taxas_centavos)<0) error('Taxas em revisão ou venda não aprovada: não é possível contabilizar');
+        const date=new Date(c.data).toISOString().slice(0,10);
+        const amounts:Record<string,number>={mdr:Number(c.mdr_centavos??0),antecipacao:Number(c.antecipacao_centavos??0),outras:Number(c.outras_centavos??0),nao_discriminada:Number(c.nao_discriminada_centavos??0)};
+        if(Object.values(amounts).reduce((a,b)=>a+b,0)!==Number(c.taxas_centavos)) error('Taxas não discriminadas: revise o relatório antes de contabilizar');
+        for(const [categoria,valor] of Object.entries(amounts)) {
+            if(valor<=0) continue;
+            if((await client.query('SELECT 1 FROM conciliacao_taxas WHERE empresa_id=$1 AND cartao_id=$2 AND categoria=$3',[empresa,c.id,categoria])).rowCount) continue;
+            const plano=input.planos?.[categoria as keyof NonNullable<typeof input.planos>]??input.plano_conta_id;
+            const period=input.agrupamento==='mensal'?date.slice(0,7)+'-01':date;
+            const key=[period,c.adquirente_id,c.estabelecimento,c.bandeira,c.modalidade,categoria,plano].join('|');
+            let g=groups.get(key);if(!g) {g={descricao:`${categoria.toUpperCase()} — ${c.estabelecimento} — ${c.bandeira??''} ${c.modalidade??''} — ${period}`,data:period,plano,centavos:0,items:[]};groups.set(key,g);}
+            g.centavos+=valor;g.items.push({id:c.id,categoria,valor});
         }
-        let form:string|undefined;
-        if(input.retencao_confirmada && groups.size) {
-            form=(await client.query("SELECT id FROM formas_pagamento WHERE empresa_id=$1 AND descricao='Retenção pela adquirente' AND banco_id IS NULL AND ativo ORDER BY created_at LIMIT 1 FOR SHARE",[empresa])).rows[0]?.id;
-            if(!form) form=(await client.query("INSERT INTO formas_pagamento(id,empresa_id,descricao,tipo) VALUES($1,$2,'Retenção pela adquirente','outro') RETURNING id",[randomUUID(),empresa])).rows[0].id;
-        }
-        for(const g of groups.values()) {
-            const launch=await createLaunches(empresa,{descricao:g.descricao.slice(0,250),valor:g.centavos/100,tipo:'pagar',data_vencimento:g.data,plano_conta_id:g.plano,observacoes:'Taxas da adquirente. Receita bruta permanece no Caixa Diário.'},client);
-            const baixa=form ? await createSettlement(client,empresa,'movimentacoes',{lancamentoId:launch.id!,formaPagamentoId:form,valor:g.centavos/100,data:g.data}) : null;
-            if(baixa) await client.query("UPDATE movimentacoes SET natureza_financeira='retencao' WHERE empresa_id=$1 AND id=$2",[empresa,baixa.id]);
-            for(const item of g.items) await client.query('INSERT INTO conciliacao_taxas(empresa_id,cartao_id,categoria,valor_centavos,lancamento_id,movimentacao_id) VALUES($1,$2,$3,$4,$5,$6)',[empresa,item.id,item.categoria,item.valor,launch.id,baixa?.id??null]);
-        }
-        await auditar(client,empresa,usuario,'contabilizar_taxas',{...input,grupos:groups.size});return {contas_criadas:groups.size};
-    });
+    }
+    let form:string|undefined;
+    if(input.retencao_confirmada && groups.size) {
+        form=(await client.query("SELECT id FROM formas_pagamento WHERE empresa_id=$1 AND descricao='Retenção pela adquirente' AND banco_id IS NULL AND ativo ORDER BY created_at LIMIT 1 FOR SHARE",[empresa])).rows[0]?.id;
+        if(!form) form=(await client.query("INSERT INTO formas_pagamento(id,empresa_id,descricao,tipo) VALUES($1,$2,'Retenção pela adquirente','outro') RETURNING id",[randomUUID(),empresa])).rows[0].id;
+    }
+    for(const g of groups.values()) {
+        const launch=await createLaunches(empresa,{descricao:g.descricao.slice(0,250),valor:g.centavos/100,tipo:'pagar',data_vencimento:g.data,plano_conta_id:g.plano,observacoes:'Taxas da adquirente. Receita bruta permanece no Caixa Diário.'},client);
+        const baixa=form ? await createSettlement(client,empresa,'movimentacoes',{lancamentoId:launch.id!,formaPagamentoId:form,valor:g.centavos/100,data:g.data}) : null;
+        if(baixa) await client.query("UPDATE movimentacoes SET natureza_financeira='retencao' WHERE empresa_id=$1 AND id=$2",[empresa,baixa.id]);
+        for(const item of g.items) await client.query('INSERT INTO conciliacao_taxas(empresa_id,cartao_id,categoria,valor_centavos,lancamento_id,movimentacao_id) VALUES($1,$2,$3,$4,$5,$6)',[empresa,item.id,item.categoria,item.valor,launch.id,baixa?.id??null]);
+    }
+    await auditar(client,empresa,usuario,'contabilizar_taxas',{...input,grupos:groups.size});return {contas_criadas:groups.size};
 }
 export async function listarCartoes(empresa:string,q:ListInput) {
     const client=await pool.connect();try{

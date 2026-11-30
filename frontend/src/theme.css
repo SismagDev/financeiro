@@ -328,7 +328,7 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
     .account-new-modal > div > .record-form > .modal-actions .button { padding: 0 8px; height: 36px; font-size: 11px; gap: 4px; }
 }
 
-@media (max-width: 900px) and (max-height: 760px) {
+@media (min-width: 701px) and (max-width: 900px) and (max-height: 760px) {
     .account-new-modal .account-create-main .form-field { margin-bottom: 2px; }
     .account-new-modal .account-create-main > .form-grid > .form-field.full-field:not(.client-search),
     .account-new-modal .account-create-main .client-search > label { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 4px; }
@@ -460,7 +460,7 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
     .daily-cash-modal .daily-cash-entries .icon-button { width: 26px; height: 26px; }
     .daily-cash-modal .daily-cash-settlements > .installment-total { margin-top: 3px; padding-top: 3px; padding-bottom: 3px; font-size: 11px; }
 }
-@media (max-width: 900px) and (max-height: 760px) {
+@media (min-width: 701px) and (max-width: 900px) and (max-height: 760px) {
     .daily-cash-modal .account-create-layout { grid-template-rows: minmax(130px, .75fr) minmax(230px, 1.25fr); }
     .daily-cash-modal .daily-cash-settlements .combobox-control input,
     .daily-cash-modal .daily-cash-value-row input,
@@ -524,3 +524,78 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
 .client-create-modal { width: min(620px, calc(100vw / var(--app-zoom, 1) - 24px)); max-height: calc(90dvh / var(--app-zoom, 1)); }
 .client-create-modal::backdrop { background: #12271f61; }
 .client-create-modal .inline-client { margin: 0; }
+
+@media (max-width: 700px) {
+    .auth-card input, .page-dashboard .dashboard-year-filter input,
+    .page-content .search-input input, .page-content .combobox-control input,
+    .modal-card .form-field :is(input:not([type=checkbox]):not([type=radio]), select, textarea),
+    .modal-card .form-field .combobox-control input, .account-new-modal .installment-preview input,
+    .modal-card .settlement-filter-row input, .account-new-modal .installment-interval-input,
+    .quick-settlement .combobox .combobox-control input { font-size: 16px; }
+
+    .modal-card:not(.daily-cash-modal) .form-field :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select),
+    .modal-card:not(.daily-cash-modal) .combobox .combobox-control input { min-height: 44px; }
+    .modal-card .form-field, .modal-card .account-create-main .form-field { font-size: 13px; }
+    .modal-card { overscroll-behavior: contain; scroll-padding-block: 12px; }
+    .modal-card .modal-head { gap: 8px; }
+    .modal-card .modal-head h2 { min-width: 0; overflow-wrap: anywhere; }
+    .modal-card .modal-head > .icon-button { flex: 0 0 36px; width: 36px; height: 36px; }
+    .account-new-modal > .modal-head:has(> .company-form-field) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .account-new-modal > .modal-head > .company-form-field { grid-column: 1; min-width: 0; font-size: 13px; }
+    .account-new-modal > .modal-head:has(> .company-form-field) > .icon-button { grid-area: 1 / 2 / 3; align-self: start; }
+    .account-new-modal > .modal-head .company-form-field select { font-size: 16px; }
+    .account-new-modal .account-reference-fields { grid-template-columns: minmax(0, 1fr); }
+    .account-new-modal > div > .record-form > .modal-actions { flex-wrap: wrap; }
+    .modal-card .modal-actions .button,
+    .account-new-modal > div > .record-form > .modal-actions .button {
+        min-height: 44px;
+        height: auto;
+        padding: 8px 10px;
+        font-size: 13px;
+        white-space: normal;
+    }
+    .settlement-form .settle-summary > span { white-space: normal; }
+
+    /* Em celular, o formulário de caixa cresce e o próprio modal rola. */
+    .account-new-modal.daily-cash-modal { height: auto; overflow: auto; }
+    .account-new-modal.daily-cash-modal > .daily-cash-content,
+    .account-new-modal.daily-cash-modal > .daily-cash-content > .daily-cash-form { flex: none; }
+    .daily-cash-modal > .daily-cash-content > .daily-cash-form { padding-top: 12px; }
+    .daily-cash-modal .account-create-layout { display: flex; flex-direction: column; gap: 12px; }
+    .daily-cash-modal .account-create-main > .form-grid { height: auto; grid-template-rows: none; }
+    .daily-cash-modal .account-create-main > .form-grid > .form-field.full-field { display: flex; align-items: stretch; }
+    .daily-cash-modal .account-create-main .form-field { margin-bottom: 8px; gap: 4px; }
+    .daily-cash-modal.account-new-modal .account-create-main .form-field textarea { height: 80px; min-height: 80px; resize: vertical; }
+    .daily-cash-modal .daily-cash-settlements { flex: none; }
+    .daily-cash-modal .daily-cash-settlements h3 { display: flex; }
+    .daily-cash-modal .daily-cash-bank-fields { grid-template-columns: minmax(0, 1fr); }
+    .daily-cash-modal .daily-cash-settlements .form-field { font-size: 13px; }
+    .account-new-modal.daily-cash-modal .form-field :is(input:not([type=hidden]), select),
+    .daily-cash-modal .form-field .combobox-control input, .daily-cash-modal .daily-cash-add { min-height: 44px; }
+    .daily-cash-modal .daily-cash-settlements .combobox-control input, .daily-cash-modal .daily-cash-value-row input { font-size: 16px; }
+    .daily-cash-modal .daily-cash-add, .daily-cash-modal .daily-cash-entries li { font-size: 13px; }
+    .daily-cash-modal .daily-cash-entries { flex: none; }
+    .daily-cash-modal .daily-cash-entries:empty { margin: 0; }
+    .daily-cash-modal .daily-cash-settlements > .installment-total { font-size: 13px; padding-block: 6px; }
+
+    .page-content:is(.page-dashboard, .page-caixa) .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .summary-card strong { overflow-wrap: anywhere; }
+    .summary-icon { flex-shrink: 0; }
+    .page-caixa .settlement-filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .page-caixa .settlement-filter-row > label:has(.combobox), .page-caixa .settlement-filter-row > button { grid-column: 1 / -1; }
+    .page-caixa .settlement-filter-row input { font-size: 16px; }
+    .page-caixa .settlement-filter-row input[type=date] { padding-inline: 7px; }
+
+    .notification-popover { max-height: min(420px, calc(100dvh / var(--app-zoom, 1) - 112px)); overflow: auto; overscroll-behavior: contain; }
+    .notification-title { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+    .notification-item b { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 360px) {
+    .summary-card { padding-inline: 10px; }
+    .summary-card strong { font-size: 16px; }
+    .page-caixa .settlement-filter-row { grid-template-columns: minmax(0, 1fr); }
+}

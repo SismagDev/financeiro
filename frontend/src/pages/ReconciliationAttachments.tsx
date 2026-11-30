@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
+import { ReconciliationHelp } from './ReconciliationHelp';
 import { bankLabel, date, type Dados, type Attachment, type Mapping, type Preview, type Request } from './conciliacao-types';
 
 const bankFields=[['data','Data'],['descricao','Histórico'],['valor','Valor'],['credito','Crédito'],['debito','Débito'],['identificador','Identificador'],['documento','Documento'],['saldo','Saldo']];
@@ -20,7 +21,13 @@ export function ReconciliationAttachments({dados,request,attachments,onChanged,o
             if(confirm){setDone(true);await onChanged();}
         }catch(e){setError((e as Error).message);}finally{setBusy(false);}
     }
-    return <div className="record-form"><form onSubmit={e=>void process(false,e)}>
+    return <div className="record-form">
+        <ReconciliationHelp title="Importar extratos e relatórios">
+            <p>Para trazer os depósitos e pagamentos do banco, escolha <strong>Extratos bancários</strong> e selecione a conta do arquivo. Para trazer as vendas e taxas da Rede, escolha <strong>Relatórios de adquirentes</strong> e selecione a Rede.</p>
+            <p>Use <strong>Rede</strong> se o arquivo seguir o modelo de vendas aceito pela Central. Se o CSV tiver outro formato, use <strong>CSV com mapeamento</strong> e indique quais colunas têm data, valor e os demais dados solicitados.</p>
+            <p>Clique em <strong>Conferir prévia</strong> para ver o que será importado antes de confirmar.</p>
+        </ReconciliationHelp>
+        <form onSubmit={e=>void process(false,e)}>
         <fieldset disabled={busy||done} className="recon-fieldset"><div className="form-grid">
             <label className="form-field">Categoria<select value={category} onChange={e=>{setCategory(e.target.value);setFormat(e.target.value==='banco'?'ofx':'csv');invalidate();}}><option value="banco">Extratos bancários</option><option value="cartao">Relatórios de adquirentes</option></select></label>
             <label className="form-field">Formato<select value={format} onChange={e=>{setFormat(e.target.value);invalidate();}}>{category==='banco'?<option value="ofx">OFX (SGML ou XML)</option>:<option value="rede">Rede — layout de vendas descrito</option>}<option value="csv">CSV com mapeamento</option></select></label>

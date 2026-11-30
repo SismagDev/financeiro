@@ -1,9 +1,15 @@
 import { normalizar } from './importadores';
+import { bandeirasRedePadrao, type BandeirasRede } from './conciliacao.schemas';
 export type Candidato = { id: string; origem: string; banco_id: string | null; valor_centavos: number; data: string; descricao: string; tipo: string };
-export function ordenarMovimentos<T extends { id: string; data: string | Date }>(movimentos: T[], sugestoes: Record<string, readonly {pontos?:number}[]>) {
-    const pontos = new Map(Object.entries(sugestoes).map(([id,items])=>[id,items.reduce((maior,s)=>Math.max(maior,s.pontos??0),0)]));
-    return [...movimentos].sort((a,b) => Number(!!sugestoes[b.id]?.length)-Number(!!sugestoes[a.id]?.length)
-        || (pontos.get(b.id)??0)-(pontos.get(a.id)??0)
+export function ordenarMovimentos<T extends { id: string; data: string | Date }>(movimentos: T[], sugestoes: Record<string, readonly {pontos?:number; confianca?:string}[]>, priorizarNaoAmbiguas = false) {
+    const prioridades = new Map(Object.entries(sugestoes).map(([id,items]) => {
+        const preferidas = priorizarNaoAmbiguas ? items.filter(s => s.confianca !== 'Ambígua') : items;
+        const grupo = preferidas.length ? 2 : items.length ? 1 : 0;
+        const pontos = (preferidas.length ? preferidas : items).reduce((maior,s) => Math.max(maior,s.pontos ?? 0),0);
+        return [id,{grupo,pontos}];
+    }));
+    return [...movimentos].sort((a,b) => (prioridades.get(b.id)?.grupo??0)-(prioridades.get(a.id)?.grupo??0)
+        || (prioridades.get(b.id)?.pontos??0)-(prioridades.get(a.id)?.pontos??0)
         || new Date(a.data).getTime()-new Date(b.data).getTime() || a.id.localeCompare(b.id));
 }
 export function sugerir(m: { banco_id: string; valor_centavos: number; data: string; descricao: string }, candidatos: Candidato[], dias: number) {
@@ -27,8 +33,11 @@ export type SugestaoCartao = { id: string; cartoes: RecebivelCandidato[]; valor_
     confianca: string; motivos: string[]; busca_limitada: boolean };
 
 // Sugere vínculos; nenhuma inferência grava baixas ou presume um prazo de repasse.
-export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: RecebivelCandidato[], dias: number, poolLimitado = false) {
+export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: RecebivelCandidato[], dias: number, poolLimitado = false, bandeirasRede: BandeirasRede = bandeirasRedePadrao) {
     const resultado: Record<string, SugestaoCartao[]> = {};
+    const siglas = new Map<string, keyof BandeirasRede>();
+    for (const sigla of bandeirasRede.mastercard) siglas.set(sigla, 'mastercard');
+    for (const sigla of bandeirasRede.visa) siglas.set(sigla, 'visa');
     // Reutiliza os candidatos por conta e dia ao ordenar um período inteiro antes da paginação.
     const porData = new Map<string,RecebivelCandidato[]>();
     for (const c of recebiveis) {
@@ -42,9 +51,16 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
     for (const m of movimentos) {
         if (m.valor_centavos <= 0 || m.disponivel <= 0 || m.revisao || m.ignorado_motivo) { resultado[m.id] = []; continue; }
         const day = Date.parse(m.data.slice(0, 10));
+        const sigla = /^recebimentos? rede[ -]+([a-z0-9]+)\b/.exec(normalizar(m.descricao))?.[1];
+        const bandeiraRede = sigla ? siglas.get(sigla.toUpperCase()) : undefined;
         const proximos: RecebivelCandidato[] = [];
         for (let delta=-dias;delta<=dias;delta++) proximos.push(...(porData.get(JSON.stringify([m.empresa_id,m.banco_id,day+delta*86400000])) ?? []));
         const elegiveis = proximos.filter(c => {
+            if (bandeiraRede) {
+                const bandeira = normalizar(c.bandeira ?? '').replace(/[^a-z0-9]/g, '').toUpperCase();
+                if (!/\b(?:rede|redecard|erede)\b/.test(normalizar(c.adquirente)) ||
+                    !bandeirasRedePadrao[bandeiraRede].includes(bandeira)) return false;
+            }
             const base = Date.parse((c.prevista || c.data).slice(0, 10));
             const gap = (day - base) / 86400000;
             return c.empresa_id === m.empresa_id && c.bancos_destino.includes(m.banco_id) && c.status === 'aprovada' && !c.revisao
@@ -96,6 +112,7 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
             return { id,cartoes,valor_centavos:m.disponivel,pontos,busca_limitada:limitada,
                 confianca:encontrados.size > 1 ? 'Ambígua' : !limitada && pontos >= 90 ? 'Alta confiança' : 'Possível correspondência',
                 motivos:[`Mesmo banco de destino e líquido de ${cartoes.length} recebível(is)`,
+                    ...(bandeiraRede ? [`Bandeira no extrato: ${bandeiraRede === 'mastercard' ? 'Mastercard' : 'Visa'}`] : []),
                     mesmaData ? 'Depósito na data prevista' : temPrevisao ? `Previsão dentro da tolerância de ${dias} dia(s)` : 'Sem data prevista: aproximação pela data da venda; confira o prazo',
                     ...(menciona ? [`Histórico menciona ${adquirente}`] : ['Histórico não identifica a adquirente']),
                     ...(encontrados.size > 1 ? ['Mais de uma combinação fecha o valor do depósito'] : []),
@@ -107,6 +124,9 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
         if (Object.entries(resultado).some(([id,others]) => id !== movimento && others.some(other => other.cartoes.some(c => s.cartoes.some(item => item.id === c.id))))) {
             s.confianca = 'Ambígua'; s.motivos.push('Há recebíveis também sugeridos para outro depósito');
         }
+    }
+    for (const sugestoes of Object.values(resultado)) {
+        sugestoes.sort((a,b) => Number(a.confianca === 'Ambígua') - Number(b.confianca === 'Ambígua'));
     }
     return resultado;
 }

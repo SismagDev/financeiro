@@ -35,7 +35,15 @@ export const localSchema = z.object({ nome: z.string().trim().min(2).max(100), t
 export const feeSchema = z.object({ cartoes: z.array(uuid).min(1).max(500), plano_conta_id: uuid,
     planos: z.object({ mdr: uuid.optional(), antecipacao: uuid.optional(), outras: uuid.optional(), nao_discriminada: uuid.optional() }).strict().optional(),
     retencao_confirmada: z.boolean(), agrupamento: z.enum(['diario','mensal']).default('diario') }).strict();
+export const bandeirasRedePadrao = { mastercard: ['MAST', 'MASTER', 'MASTERCARD'], visa: ['VISA'] };
+const siglasBandeira = z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,20}$/, 'Use siglas com até 20 letras ou números')).max(20);
+const bandeirasRedeSchema = z.object({ mastercard: siglasBandeira, visa: siglasBandeira }).strict()
+    .refine(v => !v.mastercard.some(sigla => v.visa.includes(sigla)), 'A mesma sigla não pode identificar duas bandeiras');
+export type BandeirasRede = z.infer<typeof bandeirasRedeSchema>;
+
 export const settingsSchema = z.object({ dias_tolerancia: z.number().int().min(0).max(30).default(3), tolerancia_centavos: z.number().int().min(0).max(100).default(1),
+    plano_taxas_id: uuid.optional(),
+    bandeiras_rede: bandeirasRedeSchema.default(bandeirasRedePadrao),
     confirmar_lote: z.boolean().default(false), mapeamentos: z.record(z.string().max(100), mappingSchema).default({}),
     contratos: z.array(z.object({ adquirente_id: uuid, estabelecimento: z.string().max(100).optional(), bandeira: z.string().max(100), modalidade: z.string().max(100),
         parcelas_min: z.number().int().min(1).max(120), parcelas_max: z.number().int().min(1).max(120), inicio: z.string().date(), fim: z.string().date(),

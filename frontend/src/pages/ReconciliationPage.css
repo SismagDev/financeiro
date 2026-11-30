@@ -12,3 +12,44 @@
 .recon-fast-table th{font-size:14px;white-space:normal}.recon-fast-table td>b{display:block;font-size:20px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.35;margin-top:8px;color:var(--ink,#17221e)}.recon-fast-table td>b.recon-positive{color:#18734d}.recon-fast-table td>b.recon-negative{color:#b63f43}
 
 .recon-fast-score-column{width:86px}.recon-fast-table td.recon-fast-score{padding:14px 18px 14px 8px;text-align:right}.recon-score{display:inline-block;padding:6px 10px;border-radius:7px;font-size:17px;font-weight:750;font-variant-numeric:tabular-nums}.recon-score.high{color:#18734d;background:#e8f5ee}.recon-score.medium{color:#1764b0;background:#eaf2fd}.recon-score.low{color:#a94d0a;background:#fff0df}
+.recon-help-content {
+    margin: 0 0 14px;
+    padding: 8px 14px;
+    border-left: 3px solid var(--accent, #397969);
+    background: var(--accent-soft, #eef5f3);
+    border-radius: 6px;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.recon-help-content[hidden] { display: none; }
+.recon-columns > section > .recon-help-content { margin: 12px 14px; }
+.recon-help-content li + li { margin-top: 6px; }
+
+@media (max-width: 700px) {
+    .recon-filters label { flex-basis: 155px; min-width: 0; }
+    .recon-filters :is(input, select), .recon-company select {
+        width: 100%;
+        min-width: 0;
+        font-size: 16px;
+    }
+    .recon-dialog .recon-json { font-size: 16px; }
+    .recon-review-actions { flex-wrap: wrap; }
+    .recon-review-actions > .button { min-height: 44px; height: auto; white-space: normal; }
+    .recon-fast-bank-column { width: auto; }
+    .recon-fast-score-column { width: 50px; }
+    .recon-fast-table :is(th, td), .recon-fast-table td.recon-fast-score { padding: 8px 4px; }
+    .recon-fast-table thead th { white-space: normal; overflow-wrap: anywhere; }
+    .recon-fast-table thead th:is(:first-child, :last-child) {
+        padding-inline: 2px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    .recon-fast-table td, .recon-fast-table small { font-size: 13px; }
+    .recon-score { padding-inline: 5px; font-size: 14px; }
+}
+
+@media (max-width: 375px) {
+    .recon-filters label { flex-basis: 100%; }
+    .recon-fast-table td > b { font-size: 16px; }
+}

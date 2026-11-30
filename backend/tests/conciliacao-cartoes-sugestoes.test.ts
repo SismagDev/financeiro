@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ordenarMovimentos, sugerirCartoes, type DepositoCartao, type RecebivelCandidato } from '../src/conciliacao/correspondencias';
+import { settingsSchema } from '../src/conciliacao/conciliacao.schemas';
 
 const deposito = (patch: Partial<DepositoCartao> = {}): DepositoCartao => ({ id:'deposito',empresa_id:'empresa',banco_id:'banco',data:'2026-10-12',descricao:'RECEBIMENTOS REDECARD',valor_centavos:9700,disponivel:9700,revisao:false,ignorado_motivo:null,...patch });
 const cartao = (patch: Partial<RecebivelCandidato> = {}): RecebivelCandidato => ({ id:'venda',empresa_id:'empresa',adquirente_id:'rede',adquirente:'Rede',bancos_destino:['banco'],estabelecimento:'loja',data:'2026-10-10',prevista:'2026-10-12',bandeira:'Visa',modalidade:'Débito',lote:null,disponivel:9700,revisao:false,status:'aprovada',...patch });
@@ -9,6 +10,11 @@ test('ordenação: sugestões primeiro, data crescente em cada grupo e desempate
  const before=rows.map(r=>r.id);
  assert.deepEqual(ordenarMovimentos(rows,{'com-tarde':[{}],'com-b':[{}],'com-a':[{}],'sem-antigo':[]}).map(r=>r.id),['com-a','com-b','com-tarde','sem-antigo','sem-recente']);
  assert.deepEqual(ordenarMovimentos(rows,{'com-tarde':[{pontos:60},{pontos:100}],'com-b':[{pontos:90}],'com-a':[{pontos:90}]}).map(r=>r.id),['com-tarde','com-a','com-b','sem-antigo','sem-recente'],'maior pontuação prevalece sobre a data; empate mantém a ordem cronológica e estável');
+ assert.deepEqual(ordenarMovimentos(rows,{
+  'com-tarde':[{pontos:95,confianca:'Ambígua'}],
+  'com-a':[{pontos:70,confianca:'Possível correspondência'},{pontos:95,confianca:'Ambígua'}],
+  'com-b':[{pontos:80,confianca:'Possível correspondência'}],
+ },true).map(r=>r.id),['com-b','com-a','com-tarde','sem-antigo','sem-recente']);
  assert.deepEqual(rows.map(r=>r.id),before);
 });
 test('cartões: sugere líquido individual, explica confiança e não modifica as entradas',()=>{
@@ -55,4 +61,23 @@ test('cartões: funciona para outras adquirentes e não agrupa receitas de adqui
  const cs=[cartao({adquirente_id:'mp',adquirente:'Mercado Pago'})];
  assert.equal(sugerirCartoes([deposito({descricao:'MERCADOPAGO'})],cs,3).deposito[0].confianca,'Alta confiança');
  assert.deepEqual(sugerirCartoes([deposito()],[cartao({disponivel:5000}),cartao({id:'mp',adquirente_id:'mp',disponivel:4700})],3).deposito,[]);
+});
+test('Rede: MAST e VISA só sugerem a bandeira indicada no histórico',()=>{
+ const cards=[cartao({id:'visa'}),cartao({id:'master',bandeira:'Master Card'}),cartao({id:'sem-bandeira',bandeira:null}),
+  cartao({id:'outra-adquirente',bandeira:'Mastercard',adquirente:'Mercado Pago',adquirente_id:'mp'})];
+ const mast=deposito({id:'mast',descricao:'RECEBIMENTO REDE MAST AT0085138355 REDECARD INSTITUICAO DE PAGAMENTO S.A.'});
+ const visa=deposito({id:'visa',descricao:'RECEBIMENTO REDE VISA AT123 REDECARD'});
+ const result=sugerirCartoes([mast,visa],cards,3);
+ assert.deepEqual(result.mast.map(s=>s.id),['master']);
+ assert.deepEqual(result.visa.map(s=>s.id),['visa']);
+ assert.equal(result.mast[0].confianca,'Alta confiança');
+ assert.ok(result.mast[0].motivos.includes('Bandeira no extrato: Mastercard'));
+ assert.equal(sugerirCartoes([deposito()],cards,3).deposito.length,4,'histórico genérico mantém as opções');
+});
+test('Rede: sigla configurada também restringe combinações agrupadas',()=>{
+ const config=settingsSchema.parse({bandeiras_rede:{mastercard:['mc'],visa:['visa']}});
+ const cards=[cartao({id:'a',bandeira:'Mastercard',disponivel:5000}),cartao({id:'b',bandeira:'Master',disponivel:4700}),cartao({id:'c',disponivel:4700})];
+ const result=sugerirCartoes([deposito({descricao:'RECEBIMENTO REDE MC AT123'})],cards,3,false,config.bandeiras_rede);
+ assert.deepEqual(result.deposito.map(s=>s.id),['a,b']);
+ assert.equal(settingsSchema.safeParse({bandeiras_rede:{mastercard:['mc'],visa:['MC']}}).success,false);
 });

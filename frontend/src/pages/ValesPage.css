@@ -1,0 +1,68 @@
+.vales-table :is(.vale-date, .vale-amount) {
+    white-space: nowrap;
+}
+
+.vale-mobile-label {
+    display: none;
+}
+
+@media (max-width: 700px) {
+    table.vales-table {
+        display: block;
+        min-width: 0;
+    }
+
+    .vales-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .vales-table tbody {
+        display: block;
+    }
+
+    .vales-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 12px;
+        padding: 12px 8px;
+        border-bottom: 1px solid var(--border, #d8e4e4);
+    }
+
+    .vales-table tbody tr > td {
+        display: block;
+        grid-column: 1 / -1;
+        min-width: 0;
+        height: auto;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .vales-table tbody tr > .vale-date {
+        grid-column: 1;
+        grid-row: 1;
+        white-space: nowrap;
+    }
+
+    .vales-table tbody tr > .vale-amount {
+        grid-column: 2;
+        grid-row: 1;
+        white-space: nowrap;
+        font-weight: 700;
+    }
+
+    .vale-mobile-label {
+        display: inline;
+        font-weight: 600;
+    }
+
+    .vales-table .account-create-buttons {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+    }
+}

@@ -1,0 +1,23 @@
+.modal-card.report-dialog {
+    width: min(980px, calc(100% - 24px));
+    max-width: none;
+    margin: auto;
+}
+
+.report-dialog::backdrop {
+    background: rgb(10 22 22 / 55%);
+}
+
+.report-format {
+    max-width: 340px;
+    margin-bottom: 14px;
+}
+
+.report-preview {
+    max-height: 45vh;
+    overflow: auto;
+}
+
+.report-preview .report-nowrap {
+    white-space: nowrap;
+}

@@ -120,11 +120,11 @@ async function run() {
             await page.getByRole("button", { name: "Fechar cadastro", exact: true }).click();
         }
         await page.getByRole("button", { name: "Pessoas", exact: true }).click();
-        await page.locator(".page-heading > button").click();
+        await page.locator(".page-heading").getByRole("button", { name: "Nova pessoa", exact: true }).click();
         assert.equal(await page.getByLabel("Empresa do cadastro", { exact: true }).inputValue(), secondCompany);
         await page.getByRole("button", { name: "Fechar cadastro", exact: true }).click();
         await page.getByLabel("Filtrar por empresa", { exact: true }).selectOption("");
-        await page.locator(".page-heading > button").click();
+        await page.locator(".page-heading").getByRole("button", { name: "Nova pessoa", exact: true }).click();
         assert.equal(await page.getByLabel("Empresa do cadastro", { exact: true }).inputValue(), company);
         await page.getByRole("button", { name: "Fechar cadastro", exact: true }).click();
         await page.getByRole("button", { name: "Contas", exact: true }).click();

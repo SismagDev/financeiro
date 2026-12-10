@@ -1,6 +1,7 @@
 import { useCallback, type ReactNode } from "react";
 import { SettlementFilters, type SettlementFilterValues } from "../components/SettlementFilters";
 import { Combobox } from "../components/Combobox";
+import { ContextHelp } from "../components/ContextHelp";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
 import type { ListMeta, Row, OptionLoader } from "../types";
@@ -25,6 +26,7 @@ function date(value: string) {
 
 export function CashPage({
     companyFilter,
+    reportAction,
     rows,
     initial,
     onInitialChange,
@@ -34,6 +36,7 @@ export function CashPage({
     previous, sort, onSort,
 }: {
     companyFilter?: ReactNode;
+    reportAction?: ReactNode;
     rows: CashRow[];
     initial: number;
     onInitialChange: (value: number) => void;
@@ -51,13 +54,18 @@ export function CashPage({
         <>
             <div className="page-heading list-heading">
                 <div>
-                    <h1><Icon name="wallet" size={25} />Gestão de caixa</h1>
+                    <ContextHelp as="h1" title="Gestão de caixa" icon={<Icon name="wallet" size={25} />}>
+                        O <strong>Ajuste manual</strong> soma ou subtrai um valor do saldo inicial, na tela e no relatório.
+                    </ContextHelp>
                     <p>Veja, em ordem, como cada entrada e saída alterou o saldo.</p>
                     {companyFilter}
                 </div>
-                <button className="button button-primary" onClick={onRefresh}>
-                    <Icon name="arrows" size={17} /> Atualizar
-                </button>
+                <div className="account-create-buttons">
+                    {reportAction}
+                    <button className="button button-primary" onClick={onRefresh}>
+                        <Icon name="refresh" size={17} /> Atualizar
+                    </button>
+                </div>
             </div>
             <section className="summary-grid">
                 <article className="summary-card summary-main">
@@ -100,7 +108,7 @@ export function CashPage({
                         <label>Natureza<Combobox label="Natureza do movimento" required value={filters.natureza}
                             options={[["ambos", "Entradas e saídas"], ["entradas", "Entradas"], ["saidas", "Saídas"]]}
                             onChange={natureza => onFiltersChange({ ...filters, natureza })} /></label>
-                        <button type="button" className="button button-secondary" onClick={() => onFiltersChange({ dataInicial: "", dataFinal: "", banco: "", formaPagamento: "", natureza: "ambos" })}>Limpar filtros</button>
+                        <button type="button" className="button button-secondary" onClick={() => onFiltersChange({ dataInicial: "", dataFinal: "", banco: "", formaPagamento: "", natureza: "ambos" })}><Icon name="filterClear" size={16} /> Limpar filtros</button>
                     </SettlementFilters>
                 </div>
                 <div className="table-wrap">

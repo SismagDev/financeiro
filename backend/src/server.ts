@@ -9,6 +9,8 @@ import connectPgSimple from "connect-pg-simple";
 import authRoutes from "./auth/auth.routes";
 import empresaRoutes from "./empresas/empresas.routes";
 import pessoasRoutes from "./pessoas/pessoas.routes";
+import funcionariosRoutes from "./funcionarios/funcionarios.routes";
+import valesRoutes from "./funcionarios/vales.routes";
 import bancosRoutes from "./bancos/bancos.routes";
 import formasPagamentoRoutes from "./formas_pagamento/formas_pagamento.routes";
 import lancamentosRoutes from "./lancamentos/lancamentos.routes";
@@ -39,6 +41,11 @@ async function startServer() {
     const PgSession = connectPgSimple(session);
 
     app.set("trust proxy", process.env.TRUST_PROXY === "true");
+    app.disable("x-powered-by");
+    app.use((_req, res, next) => {
+        res.setHeader("Cache-Control", "private, no-store");
+        next();
+    });
 
     app.use(
         cors({
@@ -91,6 +98,8 @@ async function startServer() {
     app.use("/auth", authRoutes);
     app.use("/empresas", empresaRoutes);
     app.use("/pessoas", pessoasRoutes);
+    app.use("/funcionarios", funcionariosRoutes);
+    app.use("/vales", valesRoutes);
     app.use("/bancos", bancosRoutes);
     app.use("/formas-pagamento", formasPagamentoRoutes);
     app.use("/lancamentos", lancamentosRoutes);

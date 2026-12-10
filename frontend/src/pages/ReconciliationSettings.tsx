@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
+import { Icon } from '../components/Icon';
 import { AcquirerTransitHelp, ReconciliationHelp } from './ReconciliationHelp';
 import { bankLabel, type Config, type Dados, type Request } from './conciliacao-types';
 export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;request:Request;onChanged:()=>Promise<void>}) {
@@ -25,23 +26,23 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
         {error&&<div className="inline-error" role="alert">{error}</div>}
         <form key={acquirer} onSubmit={e=>void save(e,acquirer?`/adquirentes/${acquirer}`:'/adquirentes',f=>({nome:f.get('nome'),bancos_destino:f.getAll('bancos'),estabelecimentos:String(f.get('estabelecimentos')||'').split(',').map(s=>s.trim()).filter(Boolean)}),acquirer?'PUT':'POST')}>
             <fieldset disabled={busy} className="recon-fieldset"><ReconciliationHelp title="Adquirentes e contas de destino">
-                <p>Cadastre a empresa que processa os pagamentos do cartão, como a Rede. As contas de destino são as contas da sua empresa em que ela deposita os repasses. A Central usa essas contas para sugerir vínculos com o extrato.</p>
-                <p>Se o relatório diferencia lojas ou filiais, você pode informar os códigos delas em <strong>Estabelecimentos</strong>, separados por vírgula.</p>
+                <p>Cadastre quem processa as vendas no cartão e marque as contas que recebem os repasses. A Central usa essas contas nas sugestões de vínculo.</p>
+                <p>Em <strong>Estabelecimentos</strong>, separe por vírgula os códigos de lojas ou filiais do relatório.</p>
             </ReconciliationHelp><label className="form-field">Cadastro<select value={acquirer} onChange={e=>setAcquirer(e.target.value)}><option value="">Nova adquirente</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
             <div className="form-grid"><label className="form-field">Nome<input name="nome" required maxLength={100} defaultValue={chosen?.nome}/></label><label className="form-field">Estabelecimentos (separados por vírgula)<input name="estabelecimentos" defaultValue={chosen?.estabelecimentos.join(', ')}/></label></div>
             <p>Selecione todas as contas que podem receber depósitos desta adquirente.</p>{dados.bancos.map(b=><label className="recon-check" key={b.id}><input type="checkbox" name="bancos" value={b.id} defaultChecked={chosen?.bancos_destino.includes(b.id)}/>{bankLabel(b)}</label>)}
-            <button className="button button-secondary">Salvar adquirente</button></fieldset>
+            <button className="button button-secondary"><Icon name="save" size={16}/> Salvar adquirente</button></fieldset>
         </form>
         <form onSubmit={e=>void save(e,'/locais',f=>({nome:f.get('nome'),tipo:f.get('tipo'),...(f.get('banco_id')?{banco_id:f.get('banco_id')}:{}),...(f.get('adquirente_id')?{adquirente_id:f.get('adquirente_id')}:{}),...(f.get('abertura')!==''?{abertura_centavos:Math.round(Number(f.get('abertura'))*100),abertura_data:f.get('abertura_data')}:{})}))}>
             <fieldset disabled={busy} className="recon-fieldset"><ReconciliationHelp title="Local de recursos"><AcquirerTransitHelp/></ReconciliationHelp><div className="form-grid"><label className="form-field">Nome<input name="nome" required/></label><label className="form-field">Tipo<select name="tipo"><option value="banco">Banco</option><option value="fisico">Caixa físico</option><option value="adquirente">Trânsito da adquirente</option></select></label>
             <label className="form-field">Banco (somente local bancário)<select name="banco_id"><option value="">Não se aplica</option>{dados.bancos.map(b=><option key={b.id} value={b.id}>{bankLabel(b)}</option>)}</select></label>
             <label className="form-field">Adquirente (somente trânsito)<select name="adquirente_id"><option value="">Não se aplica</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
-            <label className="form-field">Saldo de abertura conferido (R$)<input name="abertura" type="number" step="0.01"/></label><label className="form-field">Data da abertura<input name="abertura_data" type="date"/></label></div><button className="button button-secondary">Criar local</button></fieldset>
+            <label className="form-field">Saldo de abertura conferido (R$)<input name="abertura" type="number" step="0.01"/></label><label className="form-field">Data da abertura<input name="abertura_data" type="date"/></label></div><button className="button button-secondary"><Icon name="save" size={16}/> Criar local</button></fieldset>
         </form>
         <form onSubmit={e=>void save(e,'/config',()=>({...dados.config,plano_taxas_id:feePlan}),'PUT')}>
             <fieldset className="recon-fieldset" disabled={busy}>
                 <ReconciliationHelp title="Contabilização automática de taxas">
-                    <p>Escolha uma vez o plano de despesas da empresa. Quando o último valor de um recebível for conciliado, as taxas comprovadas pelo relatório serão lançadas como despesas quitadas por retenção.</p>
+                    <p>Escolha o plano de despesas. Ao conciliar todo o recebível, as taxas comprovadas no relatório entram como despesas quitadas pelo desconto no repasse.</p>
                 </ReconciliationHelp>
                 <label className="form-field">Plano de despesas das taxas
                     <select required value={feePlan} onChange={e=>setFeePlan(e.target.value)}>
@@ -49,7 +50,7 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                         {dados.planos.filter(p=>p.tipo==='pagar'||p.tipo==='ambos').map(p=><option key={p.id} value={p.id}>{p.descricao}</option>)}
                     </select>
                 </label>
-                <button className="button button-secondary" disabled={!feePlan||feePlan===dados.config.plano_taxas_id}>Salvar plano das taxas</button>
+                <button className="button button-secondary" disabled={!feePlan||feePlan===dados.config.plano_taxas_id}><Icon name="save" size={16}/> Salvar plano das taxas</button>
             </fieldset>
         </form>
         <details>
@@ -63,11 +64,11 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                         <label className="form-field">Siglas de Mastercard<input name="mastercard" defaultValue={bandeirasRede?.mastercard.join(', ')} maxLength={440}/></label>
                         <label className="form-field">Siglas de Visa<input name="visa" defaultValue={bandeirasRede?.visa.join(', ')} maxLength={440}/></label>
                     </div>
-                    <button className="button button-secondary">Salvar siglas</button>
+                    <button className="button button-secondary"><Icon name="save" size={16}/> Salvar siglas</button>
                 </fieldset>
             </form>
         </details>
-        <details><summary>Regras avançadas, contratos e modelos</summary><p>Configuração por empresa. Contratos usam percentual MDR, vigência, bandeira, modalidade e faixa de parcelas. Sem contrato, a taxa não será declarada verificada.</p><form onSubmit={e=>void save(e,'/config',()=>JSON.parse(config),'PUT')}><textarea aria-label="Configuração avançada JSON" className="recon-json" value={config} onChange={e=>setConfig(e.target.value)}/><button className="button button-secondary" disabled={busy}>Salvar regras</button></form></details>
+        <details><summary>Regras avançadas, contratos e modelos</summary><p>Configuração por empresa. Contratos usam percentual MDR, vigência, bandeira, modalidade e faixa de parcelas. Sem contrato, a taxa não será declarada verificada.</p><form onSubmit={e=>void save(e,'/config',()=>JSON.parse(config),'PUT')}><textarea aria-label="Configuração avançada JSON" className="recon-json" value={config} onChange={e=>setConfig(e.target.value)}/><button className="button button-secondary" disabled={busy}><Icon name="save" size={16}/> Salvar regras</button></form></details>
     </div>;
 }
 export function ReconciliationTransfer({dados,request,onChanged,movements}:{dados:Dados;request:Request;onChanged:()=>Promise<void>;movements:string[]}) {

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { BankPaymentFields } from "./BankPaymentFields";
+import { Icon } from "./Icon";
 import type { OptionLoader, Row } from "../types";
 import { liquidSettlementValue } from "../utils/accounts";
 
@@ -47,9 +48,9 @@ export function SettlementForm({ account, banks, paymentForms, remaining, busy, 
         {automaticSurcharge > 0 && <p className="field-hint" role="status">O valor informado supera o saldo. Acréscimo automático de {formatValue("valor", automaticSurcharge)} incluído nesta baixa.</p>}
         {invalid && <p className="field-hint" role="alert">Informe uma parte válida do saldo, desconto até esse valor e valor efetivo maior que zero.</p>}
         <div className="modal-actions">
-            <button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}>Cancelar</button>
+            <button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}><Icon name="close" size={16} /> Cancelar</button>
             <button className="button button-primary" disabled={busy || remaining <= 0 || invalid}>
-                {busy && <span className="spinner" />} Confirmar baixa <span>→</span>
+                {busy ? <span className="spinner" /> : <Icon name="document" size={16} />} Confirmar baixa
             </button>
         </div>
     </form>;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 
-type Message = { title: string; message: string; confirmLabel: string; danger?: boolean };
+type Message = { title: string; message: string; confirmLabel: string; confirmIcon?: string; danger?: boolean };
 export function useMessageBox() {
     const [message, setMessage] = useState<Message | null>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -33,8 +33,10 @@ export function useMessageBox() {
         </div>
         <p id={id + "-text"}>{message?.message}</p>
         <div className="modal-actions">
-            <button type="button" autoFocus className="button button-secondary" onClick={() => finish(false)}>Cancelar</button>
-            <button type="button" className={"button " + (message?.danger ? "button-danger" : "button-primary")} onClick={() => finish(true)}>{message?.confirmLabel}</button>
+            <button type="button" autoFocus className="button button-secondary" onClick={() => finish(false)}><Icon name="close" size={16} /> Cancelar</button>
+            <button type="button" className={"button " + (message?.danger ? "button-danger" : "button-primary")} onClick={() => finish(true)}>
+                {message?.confirmIcon && <Icon name={message.confirmIcon} size={16} />} {message?.confirmLabel}
+            </button>
         </div>
     </dialog>;
     return { ask, messageBox };

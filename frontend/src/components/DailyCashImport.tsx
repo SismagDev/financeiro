@@ -1,6 +1,7 @@
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Combobox } from "./Combobox";
 import { DailyCashForm, type DailyCashValues } from "./DailyCashForm";
+import { Icon } from "./Icon";
 import type { Company, OptionLoader, Row } from "../types";
 import "./DailyCashImport.css";
 
@@ -54,7 +55,7 @@ export function DailyCashImport(props: Props) {
         })}>Analisar arquivo</button></div>}
         {error && <div className="inline-error" role="alert">{error}</div>}
         {stages.length > 1 && <div className="record-form"><p>Etapa {active + 1} de {stages.length}</p><div className="account-create-buttons">
-            <button type="button" className="button button-secondary" disabled={props.busy || active === 0} onClick={() => setActive(active - 1)}>Etapa anterior</button>
+            <button type="button" className="button button-secondary" disabled={props.busy || active === 0} onClick={() => setActive(active - 1)}><Icon name="arrowLeft" size={16} /> Etapa anterior</button>
             <button type="button" className="button button-secondary" disabled={props.busy || active === stages.length - 1} onClick={() => setActive(active + 1)}>Próxima etapa</button>
         </div></div>}
         {stages.map((analysis, index) => {

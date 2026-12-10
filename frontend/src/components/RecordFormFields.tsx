@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { installmentPreview, matchesAccount } from "../utils/accounts";
 import { Combobox } from "./Combobox";
+import { ContextHelp } from "./ContextHelp";
 import { Icon } from "./Icon";
 import { ClientSearch } from "./ClientSearch";
 import { competenceLabel, dateInputValue, localDateInputValue } from "../utils/dates";
@@ -8,6 +9,7 @@ import type { Field, OptionLoader, Row } from "../types";
 import { AccountValueInput } from "./AccountValue";
 import { useMessageBox } from "../hooks/useMessageBox";
 import { BankPaymentFields } from "./BankPaymentFields";
+import { BoletoReader } from "./BoletoReader";
 import { bankAccountLabel } from '../utils/banks';
 
 type Props = { companyId?: string; initialValueMode?: "total" | "parcela"; fields: Field[]; selectedRow: Row | null; lookups: Record<string, Row[]>; editing: boolean; fixedType?: "pagar" | "receber"; children?: ReactNode; onCreatePerson?: (values: Row) => Promise<Row>; loadOptions?: OptionLoader; onReady?: (form: HTMLFormElement) => void; onValueChange?: (values: Row) => void };
@@ -71,9 +73,10 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
     const preview = generated.map(row => ({ ...row, valor: installmentEdits[row.numero]?.valor ?? String(row.valor), vencimento: installmentEdits[row.numero]?.vencimento ?? row.vencimento }));
     const total = preview.reduce((sum, row) => sum + Math.round(Number(row.valor) * 100), 0) / 100;
     async function changeGeneration(change: () => void) {
-        if (hasEdits && !(await ask({ title: "Regerar parcelas?", message: "Esta alteração substitui os valores e vencimentos editados individualmente. Deseja gerar as parcelas novamente?", confirmLabel: "Regerar parcelas" }))) return;
+        if (hasEdits && !(await ask({ title: "Regerar parcelas?", message: "Esta alteração substitui os valores e vencimentos editados individualmente. Deseja gerar as parcelas novamente?", confirmLabel: "Regerar parcelas" }))) return false;
         setInstallmentEdits({});
         change();
+        return true;
     }
     const orderedFields = launch ? [...fields.filter(field => field.name === "plano_conta_id"), ...fields.filter(field => field.name !== "plano_conta_id")] : fields;
     const formFields = <div ref={grid} className="form-grid">{orderedFields.filter((field) => !(launch && field.name === "parcelas") && !(field.type === "checkbox" && field.name === "fornecedor") && !(launch && field.name === "banco_id" && !(isLancamento && dependentRow?.banco_id))).map((field) => {
@@ -82,7 +85,9 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
         if (launch && editing && field.name === "tipo") return <input key={field.name} type="hidden" name="tipo" value={String(selectedRow?.tipo || "")} />;
         if (isLancamento && fixedType && field.name === "tipo") return <input key={field.name} type="hidden" name="tipo" value={fixedType} />;
         if (launch && field.name === "num_doc") return null;
-        if (field.type === "checkbox") return <PersonRoles key={field.name} selectedRow={selectedRow} />;
+        if (field.type === "checkbox") return field.name === "ativo"
+            ? <label key={field.name} className="detail-toggle full-field"><input name={field.name} type="checkbox" defaultChecked={selectedRow?.ativo !== false} /> {field.label}</label>
+            : <PersonRoles key={field.name} selectedRow={selectedRow} />;
             if (launch && field.name === "pessoa_id") return <ClientSearch key={field.name + companyId} selectedRow={dependentRow} rows={lookups.pessoas || []} onCreate={onCreatePerson} modalCreate={isLancamento} loadOptions={loadOptions} />;
         if (isLancamento && field.name === "valor") return null;
         if (launch && field.name === "valor") return <AccountValueInput key={field.name} account={selectedRow} liquidOnly onChange={onValueChange} />;
@@ -119,13 +124,23 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
     </>;
     return <>{messageBox}<div className="account-create-layout">
         {hasEdits && <input type="hidden" name="parcelas_personalizadas" value={JSON.stringify(preview.map(row => ({ valor: Number(row.valor), data_vencimento: row.vencimento })))} />}
-        <div className="account-create-main">{formFields}{children}</div>
+        <div className="account-create-main">
+            {accountType === "pagar" && <BoletoReader key={companyId} onApply={(valor, vencimento) => changeGeneration(() => {
+                if (valor !== null) { setMode("total"); setAmounts({ valor: valor.toFixed(2) }); }
+                if (vencimento) { setDue(vencimento); setCompetence(competenceLabel(vencimento)); }
+            })} />}
+            {formFields}{children}
+        </div>
         <aside className="account-installment-panel" aria-label="Valores">
             <h3><Icon name="wallet" /> Valores</h3>
-            <div className="value-mode">
-                <label><input type="radio" name="modo_valor" aria-label="Informar valor total" value="total" checked={mode === "total"} onChange={() => void changeGeneration(() => setMode("total"))} /> Valor total</label>
-                <label><input type="radio" name="modo_valor" aria-label="Informar valor de cada parcela" value="parcela" checked={mode === "parcela"} onChange={() => void changeGeneration(() => setMode("parcela"))} /> Valor por parcela</label>
-            </div>
+            <ContextHelp as="div" title="Valor das parcelas" control={
+                <div className="value-mode">
+                    <label><input type="radio" name="modo_valor" aria-label="Informar valor total" value="total" checked={mode === "total"} onChange={() => void changeGeneration(() => setMode("total"))} /> Valor total</label>
+                    <label><input type="radio" name="modo_valor" aria-label="Informar valor de cada parcela" value="parcela" checked={mode === "parcela"} onChange={() => void changeGeneration(() => setMode("parcela"))} /> Valor por parcela</label>
+                </div>
+            }>
+                <strong>Valor total</strong> divide o valor entre as parcelas. <strong>Valor por parcela</strong> repete o valor em cada uma.
+            </ContextHelp>
             <div className="installment-amount-fields">
             <label className={`form-field ${mode === "total" ? "operation-value-field" : ""}`}>{mode === "total" ? "Valor total" : "Valor por parcela"}
                 <input name="valor" type="number" min="0.01" step="0.01" required value={mode === "total" && hasEdits ? total.toFixed(2) : String(amounts.valor)} placeholder="0,00" onChange={event => { const value = event.target.value; void changeGeneration(() => setAmounts({ valor: value })); }} />

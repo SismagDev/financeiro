@@ -12,6 +12,7 @@ async function run() {
     const errors: string[] = [];
     await context.route('**/*', async route => {
         const url = new URL(route.request().url()), path = url.pathname;
+        if (route.request().resourceType() === 'document') return route.continue();
         if (path === '/auth/me') return route.fulfill({ json: { data: { id: 'audit', email: 'audit@invalid', role: 'comum' } } });
         if (path === '/empresas') return route.fulfill({ json: { data: [{ id: company, nome: 'Empresa teste', perfil: 'comum', licenca_status: 'ativa' }] } });
         if (path === '/lancamentos' && url.searchParams.has('resumo')) return route.fulfill({ json: { data: { rows: [], flowRows: [], overdueRows: [], overdue: 0, pagar: 0, receber: 0, totalPaid: 0 } } });
@@ -28,12 +29,12 @@ async function run() {
         await page.locator('tbody tr').waitFor();
         assert.equal(await page.locator('th').filter({ hasText: /^Tipo$/ }).count(), 0);
         const ratio = await page.evaluate(() => document.querySelector('.page-content')!.getBoundingClientRect().width / document.querySelector('.main-area')!.getBoundingClientRect().width);
-        assert.ok(ratio >= 0.9 && ratio <= 0.96, `Área útil ${ratio}`);
+        assert.ok(Math.abs(ratio - 1) <= 0.01, `Área útil ${ratio}`);
         await page.getByRole('button', { name: 'Aumentar zoom', exact: true }).click();
         await page.getByRole('button', { name: 'Aumentar zoom', exact: true }).click();
         assert.equal(await page.evaluate(() => localStorage.getItem('fluxo-zoom')), '120');
         await page.close(); page = await context.newPage();
-        await page.goto(url + '/contas');
+        await page.goto(url + '/lancamentos');
         assert.equal(await page.locator('.zoom-controls output').innerText(), '120%');
         await page.reload();
         assert.equal(await page.locator('.zoom-controls output').innerText(), '120%');
@@ -52,10 +53,11 @@ async function run() {
         });
         assert.equal(layout.descriptionRow, '2'); assert.equal(layout.dueRow, '3'); assert.equal(layout.actionsColumn, '4');
         assert.ok(layout.width <= layout.viewport);
-        await page.getByTitle('Registrar recebimento', { exact: true }).click();
+        await page.getByRole('button', { name: /^Ações da conta:/ }).click();
+        await page.getByRole('menuitem', { name: 'Registrar recebimento', exact: true }).click();
         await page.getByRole('dialog').waitFor();
         assert.deepEqual(errors, []);
-        console.log('PASS largura desktop 94%, zoom salvo após reabrir/recarregar, fallback inválido e Contas móvel com ações acessíveis.');
+        console.log('PASS largura desktop, zoom salvo após reabrir/recarregar, fallback inválido e Contas móvel com ações acessíveis.');
     } finally { await browser.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

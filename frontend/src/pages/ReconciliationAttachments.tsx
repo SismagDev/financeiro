@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
+import { Icon } from '../components/Icon';
 import { ReconciliationHelp } from './ReconciliationHelp';
 import { bankLabel, date, type Dados, type Attachment, type Mapping, type Preview, type Request } from './conciliacao-types';
 
@@ -23,9 +24,8 @@ export function ReconciliationAttachments({dados,request,attachments,onChanged,o
     }
     return <div className="record-form">
         <ReconciliationHelp title="Importar extratos e relatórios">
-            <p>Para trazer os depósitos e pagamentos do banco, escolha <strong>Extratos bancários</strong> e selecione a conta do arquivo. Para trazer as vendas e taxas da Rede, escolha <strong>Relatórios de adquirentes</strong> e selecione a Rede.</p>
-            <p>Use <strong>Rede</strong> se o arquivo seguir o modelo de vendas aceito pela Central. Se o CSV tiver outro formato, use <strong>CSV com mapeamento</strong> e indique quais colunas têm data, valor e os demais dados solicitados.</p>
-            <p>Clique em <strong>Conferir prévia</strong> para ver o que será importado antes de confirmar.</p>
+            <p>Em <strong>Extratos bancários</strong>, selecione a conta do arquivo. Em <strong>Relatórios de adquirentes</strong>, selecione a adquirente.</p>
+            <p>Escolha <strong>Rede</strong> para o modelo padrão ou <strong>CSV com mapeamento</strong> para indicar as colunas. Use <strong>Conferir prévia</strong> antes de importar.</p>
         </ReconciliationHelp>
         <form onSubmit={e=>void process(false,e)}>
         <fieldset disabled={busy||done} className="recon-fieldset"><div className="form-grid">
@@ -51,7 +51,7 @@ export function ReconciliationAttachments({dados,request,attachments,onChanged,o
             </div>
             <div className="recon-actions"><input aria-label="Nome do modelo" placeholder="Nome do modelo reutilizável" value={modelName} onChange={e=>setModelName(e.target.value)}/><button type="button" className="button button-secondary" disabled={!modelName} onClick={()=>{
                 setBusy(true);void request('/config',{...dados.config,mapeamentos:{...dados.config.mapeamentos,[modelName]:mapping}},'PUT').then(onChanged).catch(e=>setError((e as Error).message)).finally(()=>setBusy(false));
-            }}>Salvar mapeamento</button></div>
+            }}><Icon name="save" size={16}/> Salvar mapeamento</button></div>
         </details>}
         <button className="button button-secondary" disabled={!file||busy||(category==='banco'?!bank:!acquirer)}>{busy?'Processando…':'Conferir prévia'}</button></fieldset>
     </form>
@@ -60,11 +60,11 @@ export function ReconciliationAttachments({dados,request,attachments,onChanged,o
         {preview.alertas.map((s,i)=><p key={i}>{s}</p>)}<details><summary>Identificação e metadados</summary><pre>{JSON.stringify(preview.metadados,null,2)}</pre></details>
         <div className="table-wrap"><table className="data-table"><thead><tr><th>Linha</th><th>Situação</th><th>Registro original normalizado</th></tr></thead><tbody>{preview.registros.slice((previewPage-1)*100,previewPage*100).map(r=><tr key={r.linha}><td>{r.linha}</td><td>{r.status}{r.status==='ambiguo'&&<select aria-label={'Resolver identidade da linha '+r.linha} value={resolutions[r.linha]||''} onChange={e=>{setResolutions({...resolutions,[r.linha]:e.target.value});setDirty(true);}}><option value="">Revisar</option><option value="existente">É um registro já importado</option><option value="novo">É outro registro legítimo</option></select>}</td><td><details><summary>{String(r.registro.descricao||r.registro.estabelecimento||'Registro')} · {String(r.registro.data||'')}</summary><pre>{JSON.stringify(r.registro,null,2)}</pre></details></td></tr>)}</tbody></table></div>
         {preview.registros.length>100&&<div className="recon-actions"><button className="button button-secondary" disabled={previewPage===1} onClick={()=>setPreviewPage(previewPage-1)}>Linhas anteriores</button><span>Página {previewPage} de {Math.ceil(preview.registros.length/100)} · {preview.registros.length} registros</span><button className="button button-secondary" disabled={previewPage*100>=preview.registros.length} onClick={()=>setPreviewPage(previewPage+1)}>Próximas linhas</button></div>}
-        {dirty&&<button className="button button-secondary" disabled={busy} onClick={()=>void process(false)}>Atualizar prévia com decisões</button>}
+        {dirty&&<button className="button button-secondary" disabled={busy} onClick={()=>void process(false)}><Icon name="refresh" size={16}/> Atualizar prévia com decisões</button>}
         {!done&&<button className="button button-primary" disabled={busy||!!preview.conflitos||dirty} onClick={()=>void process(true)}>Confirmar importação</button>}
         {done&&<button className="button button-secondary" onClick={()=>{setFile(null);invalidate();}}>Importar outro arquivo</button>}
     </section>}
     <h3>Arquivos da empresa</h3><p>Arquivar preserva o conteúdo e todos os vínculos. O download exige acesso à empresa.</p>
-    {attachments.map(a=><article className="recon-file" key={a.id}><b>{a.nome}</b><span>{a.categoria==='banco'?'Extrato bancário':'Adquirente'} · {a.banco||a.adquirente} {a.agencia?`· Ag. ${a.agencia} · Conta ${a.conta}`:''}</span><small>{date(a.created_at)} · {a.registros} registros · {a.novos} novos · {a.existentes} existentes · Usuário {a.usuario_id}{a.arquivado_em?' · Arquivado':''}</small><details><summary>Período e alertas</summary><pre>{JSON.stringify(a.metadados,null,2)}</pre></details><div className="recon-actions"><button type="button" className="text-button" onClick={()=>onDownload(a.id)}>Baixar original</button>{!a.arquivado_em&&<button type="button" className="text-button" onClick={()=>onArchive(a.id)}>Arquivar</button>}</div></article>)}
+    {attachments.map(a=><article className="recon-file" key={a.id}><b>{a.nome}</b><span>{a.categoria==='banco'?'Extrato bancário':'Adquirente'} · {a.banco||a.adquirente} {a.agencia?`· Ag. ${a.agencia} · Conta ${a.conta}`:''}</span><small>{date(a.created_at)} · {a.registros} registros · {a.novos} novos · {a.existentes} existentes · Usuário {a.usuario_id}{a.arquivado_em?' · Arquivado':''}</small><details><summary>Período e alertas</summary><pre>{JSON.stringify(a.metadados,null,2)}</pre></details><div className="recon-actions"><button type="button" className="text-button icon-label" onClick={()=>onDownload(a.id)}><Icon name="download" size={16}/> Baixar original</button>{!a.arquivado_em&&<button type="button" className="text-button" onClick={()=>onArchive(a.id)}>Arquivar</button>}</div></article>)}
     {!attachments.length&&<p>Nenhum anexo importado nesta empresa.</p>}</div>;
 }

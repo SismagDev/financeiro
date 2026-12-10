@@ -5,6 +5,7 @@ import { Pagination } from "./Pagination";
 import { SearchInput } from "./SearchInput";
 import { SettlementFilters } from "./SettlementFilters";
 import { Combobox } from "./Combobox";
+import { ContextHelp } from "./ContextHelp";
 import { Icon } from "./Icon";
 import { EmptyState } from "./EmptyState";
 import { Status } from "./Status";
@@ -38,6 +39,7 @@ type Props = {
     onPageChange: (page: number) => void;
     loadOptions?: OptionLoader;
     companyFilter?: ReactNode;
+    reportAction?: ReactNode;
     visibleRows: Row[];
     loading: boolean;
     search: string;
@@ -69,6 +71,7 @@ export function ResourcePage({
     companies,
     meta, sort, onSort, onPageChange, loadOptions,
     companyFilter,
+    reportAction,
     visibleRows,
     loading,
     search,
@@ -106,27 +109,32 @@ export function ResourcePage({
     const tableWrap = useRef<HTMLDivElement>(null);
     const submitting = useRef(false);
     const quickAccount = quickSettlement?.row;
-    const [actionMenu, setActionMenu] = useState<{ row: Row; top: number; left: number } | null>(null);
+    const [actionMenu, setActionMenu] = useState<{ row: Row; top: number; left: number; anchor: DOMRect } | null>(null);
     const actionPopup = useRef<HTMLDivElement>(null);
     const actionTrigger = useRef<HTMLButtonElement | null>(null);
     const [mobileActionPosition, setMobileActionPosition] = useState({ top: 8, left: 8 });
     useEffect(() => {
         if (!actionMenu) return;
-        actionPopup.current?.querySelector<HTMLButtonElement>("button")?.focus();
+        actionPopup.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
         const close = (event: Event) => {
             if (event.target instanceof Node && (actionPopup.current?.contains(event.target) || actionTrigger.current?.contains(event.target))) return;
             setActionMenu(null);
         };
         const dismiss = () => setActionMenu(null);
+        const closeOnScroll = () => {
+            // Um evento de rolagem pendente pode chegar depois de o menu já ter aberto.
+            const current = actionTrigger.current?.getBoundingClientRect();
+            if (current?.left !== actionMenu.anchor.left || current?.top !== actionMenu.anchor.top) dismiss();
+        };
         document.addEventListener("pointerdown", close, true);
         document.addEventListener("focusin", close);
         window.addEventListener("resize", dismiss);
-        window.addEventListener("scroll", close, true);
+        window.addEventListener("scroll", closeOnScroll, true);
         return () => {
             document.removeEventListener("pointerdown", close, true);
             document.removeEventListener("focusin", close);
             window.removeEventListener("resize", dismiss);
-            window.removeEventListener("scroll", close, true);
+            window.removeEventListener("scroll", closeOnScroll, true);
         };
     }, [actionMenu]);
     function openActionMenu(row: Row, button: HTMLButtonElement) {
@@ -138,7 +146,7 @@ export function ResourcePage({
         actionTrigger.current = button;
         setQuickSettlement(null);
         setMobileActionPosition(position);
-        setActionMenu({ row, ...position });
+        setActionMenu({ row, ...position, anchor: rect });
     }
     const quickOptions = useMemo(() => quickAccount ? loadQuickSettlementOptions(quickAccount) : undefined,
         [quickAccount, loadQuickSettlementOptions]);
@@ -193,22 +201,33 @@ export function ResourcePage({
         (resource.key === "pessoas" && ["razao_social", "endereco", "responsavel_nome", "responsavel_cpf", "observacoes"].includes(key)) ? "mobile-secondary" : "",
     ].filter(Boolean).join(" ");
     const changeSort = onSort;
+    const headingHelp = showSettlement
+        ? <><strong>Baixa</strong> permite informar o valor pago ou recebido. <strong>Baixa rápida</strong> quita o saldo inteiro. <strong>Clonar conta</strong> abre uma cópia para revisar antes de gravar.</>
+        : resource.key === "baixas"
+            ? <>Consulte os pagamentos e recebimentos registrados. Excluir uma baixa devolve ao saldo da conta o valor quitado por ela.</>
+            : null;
     return (
         <>
             <div className="page-heading list-heading">
                 <div>
-                    <h1><Icon name={resource.key === "baixas" ? "check" : resource.icon} size={25} />{resource.title}</h1>
+                    {headingHelp
+                        ? <ContextHelp key={resource.key} as="h1" title={resource.title} icon={<Icon name={resource.icon} size={25} />}>{headingHelp}</ContextHelp>
+                        : <h1><Icon name={resource.icon} size={25} />{resource.title}</h1>}
                     <p>Consulte e organize os registros da sua empresa.</p>
                     {companyFilter}
                 </div>
                 {showSettlement ? <div className="account-create-buttons">
+                    {reportAction}
                     {onImportDailyCash && <button className="button button-secondary" onClick={onImportDailyCash}><Icon name="arrowDown" size={18} /> Importar caixa diário</button>}
                     <button className="button daily-cash-button" onClick={onDailyCash}><Icon name="wallet" size={18} /> Caixa Diário</button>
                     <button className="button account-receive-button" onClick={() => onCreate("receber")}><Icon name="arrowDown" size={18} /> Receber</button>
                     <button className="button account-pay-button" onClick={() => onCreate("pagar")}><Icon name="arrowUp" size={18} /> Pagar</button>
-                </div> : <button className="button button-primary" onClick={() => onCreate()}>
-                    <Icon name="plus" size={18} /> {showSettlement || resource.key === "baixas" || resource.key === "pessoas" ? "Nova" : "Novo"} {resource.singular}
-                </button>}
+                </div> : <div className="account-create-buttons">
+                    {reportAction}
+                    <button className="button button-primary" onClick={() => onCreate()}>
+                        <Icon name={resource.key === "baixas" ? "document" : "plus"} size={18} /> {resource.key === "baixas" || resource.key === "pessoas" ? "Nova" : "Novo"} {resource.singular}
+                    </button>
+                </div>}
             </div>
             <section className="panel list-panel">
                 <div className={`list-toolbar ${personFilters ? "people-toolbar" : ""}`}>
@@ -216,7 +235,6 @@ export function ResourcePage({
                         <b>{meta.total}</b> {meta.total === 1 ? "registro" : "registros"}
                     </div>
                     {!dateFilters && !showSettlement && <label className="search-box">
-                        <Icon name="search" size={17} />
                         <SearchInput value={search} onChange={onSearch}
                             placeholder={showSettlement ? "Cliente ou descrição" : resource.key === "pessoas" ? "Nome, CPF ou celular" : "Buscar registros..."}
                             aria-label={showSettlement ? "Buscar cliente ou descrição" : resource.key === "pessoas" ? "Buscar nome, CPF ou celular" : "Buscar registros"} />
@@ -250,7 +268,7 @@ export function ResourcePage({
                             <label className="filter-search">Cliente ou descrição
                                 <SearchInput value={search} onChange={onSearch} placeholder="Cliente ou descrição" aria-label="Buscar cliente ou descrição" />
                             </label>
-                            <label>Forma de pagamento
+                            <label><span className="icon-label"><Icon name="filter" size={14} /> Forma de pagamento</span>
                                 <Combobox source="formas" loadOptions={loadOptions} label="Filtrar por forma de pagamento" placeholder="Todas as formas" emptyLabel="Todas as formas" value={lancamentoFilters.formaPagamento}
                                     options={paymentForms.map(item => [String(item.id), String(item.descricao)])}
                                     onChange={formaPagamento => onLancamentoFiltersChange({ ...lancamentoFilters, formaPagamento })} />
@@ -418,7 +436,7 @@ export function ResourcePage({
                                                     }
                                                     onClick={() => onSettle(row)}
                                                 >
-                                                    <Icon name="check" size={16} />
+                                                    <Icon name="document" size={16} />
                                                     <span>Baixa</span>
                                                 </button>
                                             )}
@@ -438,7 +456,7 @@ export function ResourcePage({
                                                             .map(item => [String(item.id), String(item.descricao)])}
                                                         onChange={paymentForm => setQuickSettlement(current => current ? { ...current, paymentForm } : null)} />
                                                     <button type="button" className="quick-settlement-confirm" title="Confirmar baixa rápida" aria-label="Confirmar baixa rápida"
-                                                        disabled={busy || !quickSettlement.paymentForm} onClick={() => void confirmQuickSettlement()}><Icon name="check" size={18} /></button>
+                                                        disabled={busy || !quickSettlement.paymentForm} onClick={() => void confirmQuickSettlement()}><Icon name="document" size={18} /></button>
                                                     <button type="button" title="Cancelar baixa rápida" aria-label="Cancelar baixa rápida"
                                                         onClick={() => setQuickSettlement(null)}><Icon name="close" size={18} /></button>
                                                 </div> :
@@ -494,7 +512,7 @@ export function ResourcePage({
                 }}>
                 {[
                     ...(hasSettlements(actionMenu.row) ? [{ icon: "card", label: "Detalhes das baixas", run: () => onShowSettlements(actionMenu.row) }] :
-                        Number(actionMenu.row.saldo) > 0 && !["pago", "cancelado"].includes(String(actionMenu.row.status)) ? [{ icon: "check", label: actionMenu.row.tipo === "receber" ? "Registrar recebimento" : "Registrar pagamento", run: () => onSettle(actionMenu.row) }] : []),
+                        Number(actionMenu.row.saldo) > 0 && !["pago", "cancelado"].includes(String(actionMenu.row.status)) ? [{ icon: "document", label: actionMenu.row.tipo === "receber" ? "Registrar recebimento" : "Registrar pagamento", run: () => onSettle(actionMenu.row) }] : []),
                     ...(Number(actionMenu.row.saldo) > 0 && !["pago", "cancelado"].includes(String(actionMenu.row.status)) ? [{ icon: "bolt", label: "Baixa rápida", run: () => setQuickSettlement({ row: actionMenu.row, paymentForm: "" }) }] : []),
                     { icon: "copy", label: "Clonar conta", run: () => onClone(actionMenu.row) },
                     { icon: "trash", label: "Excluir conta", run: () => onDelete(actionMenu.row) },

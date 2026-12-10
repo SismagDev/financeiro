@@ -2,16 +2,17 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { chromium, type Route } from "playwright";
+import { chromium, type Locator, type Route } from "playwright";
 import type { Row } from "../../frontend/src/types";
 import { installmentPreview, netAmount } from "../../frontend/src/utils/accounts";
 
 async function run() {
     const browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "America/Sao_Paulo" });
+    const api = process.env.AUDIT_API_URL || "http://localhost:3000";
     page.setDefaultTimeout(10000);
     const companies = ["A", "B"].map(nome => ({ id: randomUUID(), nome: `Empresa ${nome}`, identificador: nome, perfil: "comum", licenca_status: "ativa" }));
-    const company = companies[0].id, paymentForm = randomUUID();
+    const company = companies[0].id, bank = randomUUID(), paymentForm = randomUUID();
     const plans = ["receber", "pagar", "ambos"].map(tipo => ({ id: randomUUID(), empresa_id: company, descricao: `Plano ${tipo}`, tipo }));
     const settlements: Row[] = [];
     const requestedYears: number[] = [];
@@ -26,7 +27,8 @@ async function run() {
         const list = (data: Row[]) => route.fulfill({ json: { data, meta: { pagina: 1, paginas: 1, total: data.length, pagar: 100, receber: 0 } } });
         if (path === "/auth/me") return route.fulfill({ json: { data: { id: "create-audit", nome: "Auditoria", email: "audit@invalid", role: "comum" } } });
         if (path === "/empresas") return route.fulfill({ json: { data: companies } });
-        if (path === "/formas-pagamento") return list([{ id: paymentForm, empresa_id: scope, descricao: "Pix", tipo: "pix", ativo: true }]);
+        if (path === "/bancos") return list([{ id: bank, empresa_id: scope, descricao: "Banco teste", ativo: true }]);
+        if (path === "/formas-pagamento") return list([{ id: paymentForm, banco_id: bank, empresa_id: scope, descricao: "Pix", tipo: "pix", ativo: true }]);
         if (path === "/planos-contas" && request.method() === "GET") return list(plans.filter(row => !url.searchParams.get("tipo_conta") || row.tipo === "ambos" || row.tipo === url.searchParams.get("tipo_conta")));
         if (request.method() === "GET") {
             if (path === "/lancamentos" && url.searchParams.get("resumo")) {
@@ -71,13 +73,14 @@ async function run() {
         if (path.endsWith("/baixar")) {
             const account = accounts.find(row => row.id === path.split("/")[2] && row.empresa_id === scope)!;
             if (body.acrescimo_confirmado) { account.acrescimo = Number(account.acrescimo || 0) + Number(body.acrescimo_confirmado); account.saldo = Number(account.saldo) + Number(body.acrescimo_confirmado); }
-            account.saldo = Number(account.saldo) - Number(body.valor);
+            account.saldo = Number(account.saldo) - (Number(body.valor) + Number(body.desconto || 0) - Number(body.acrescimo || 0));
+            account.status = account.saldo === 0 ? "pago" : "parcial";
             return route.fulfill({ status: 201, json: { id: account.id, saldo: account.saldo, status: "pago" } });
         }
         if (request.method() === "PATCH") Object.assign(accounts.find(row => row.id === path.split("/").at(-1))!, body);
         return route.fulfill({ json: { id: randomUUID() } });
     }
-    await page.route("http://localhost:3000/**", mockApi);
+    await page.route(api + "/**", mockApi);
     const output = process.env.AUDIT_OUTPUT_DIR;
     async function screenshot(name: string) {
         if (output) { await mkdir(output, { recursive: true }); await page.screenshot({ path: `${output}/${name}.png`, animations: "disabled" }); }
@@ -89,6 +92,12 @@ async function run() {
         await dialog.locator('input[name="data_vencimento"]').fill("2026-10-30");
         await dialog.locator('textarea[name="observacoes"]').fill("Observação preservada");
         await dialog.locator('input[name="num_doc"]').fill("DOC-123");
+    }
+    async function selectPayment(dialog: Locator) {
+        await dialog.getByRole("combobox", { name: "Banco", exact: true }).click();
+        await page.getByRole("option", { name: "Banco teste", exact: true }).click();
+        await dialog.getByRole("combobox", { name: "Forma de pagamento", exact: true }).click();
+        await page.getByRole("option", { name: "Pix", exact: true }).click();
     }
     try {
         await page.goto((process.env.AUDIT_FRONTEND_URL || "http://127.0.0.1:5175") + "/lancamentos");
@@ -107,8 +116,10 @@ async function run() {
         await fillAccount();
         await dialog.locator('input[name="parcelas"]').fill("12");
         assert.equal(await dialog.locator(".installment-preview tbody tr").count(), 12);
-        assert.match(await dialog.locator(".installment-preview tbody tr").first().innerText(), /out\/2026.*30\/10\/2026.*16,67/);
-        assert.match(await dialog.locator(".installment-preview tbody tr").last().innerText(), /16,66/);
+        assert.equal(await dialog.locator(".installment-preview tbody tr").first().locator("td").first().innerText(), "out/2026");
+        assert.equal(await dialog.getByLabel("Vencimento da parcela 1", { exact: true }).inputValue(), "2026-10-30");
+        assert.equal(await dialog.getByLabel("Valor da parcela 1", { exact: true }).inputValue(), "16.67");
+        assert.equal(await dialog.getByLabel("Valor da parcela 12", { exact: true }).inputValue(), "16.66");
         await screenshot("criacao-desktop");
         assert.equal(await dialog.evaluate(element => element.scrollHeight > element.clientHeight + 1), false, "desktop sem rolagem do formulário");
         const main = await dialog.locator(".account-create-main").boundingBox(), side = await dialog.locator(".account-installment-panel").boundingBox();
@@ -128,21 +139,21 @@ async function run() {
         }
         await page.setViewportSize({ width: 1440, height: 900 });
         await dialog.getByRole("radio", { name: "Informar valor de cada parcela", exact: true }).check();
-        assert.match(await dialog.locator(".installment-preview tbody tr").first().innerText(), /200,00/);
+        assert.equal(await dialog.getByLabel("Valor da parcela 1", { exact: true }).inputValue(), "200");
         await dialog.getByRole("radio", { name: "Informar valor total", exact: true }).check();
         await dialog.locator('input[name="parcelas"]').fill("3");
         await dialog.locator('input[name="detalhar_parcelamento"]').check();
         await dialog.locator('input[name="intervalos"]').fill("15, 30, 45");
-        assert.match(await dialog.locator(".installment-preview tbody tr").first().innerText(), /14\/11\/2026/);
+        assert.equal(await dialog.getByLabel("Vencimento da parcela 1", { exact: true }).inputValue(), "2026-11-14");
         await dialog.locator('input[name="intervalos"]').fill("15, 30");
         assert.equal(await dialog.locator(".installment-preview tbody tr").count(), 0);
         await dialog.locator('input[name="detalhar_parcelamento"]').uncheck();
-        await dialog.locator(".value-adjustments summary").click();
-        await dialog.locator(".value-adjustments input[type=number]").fill("20");
-        assert.match(await dialog.locator(".installment-preview tbody tr").first().innerText(), /60,00/);
-        await dialog.locator(".value-adjustments input[type=number]").fill("0");
-        await dialog.locator(".value-adjustments summary").click();
+        await dialog.getByLabel("Valor da parcela 1", { exact: true }).fill("60");
+        assert.equal(Number(await dialog.locator('input[name="valor"]').inputValue()), 193.33);
+        assert.match(await dialog.locator('input[name="parcelas_personalizadas"]').inputValue(), /"valor":60/);
         await dialog.locator('input[name="parcelas"]').fill("1");
+        await page.getByRole("dialog", { name: "Regerar parcelas?" }).getByRole("button", { name: "Regerar parcelas", exact: true }).click();
+        assert.equal(Number(await dialog.getByLabel("Valor da parcela 1", { exact: true }).inputValue()), 200);
         failCreation = true;
         await dialog.getByRole("button", { name: "Gravar + Baixa", exact: true }).click();
         await page.getByRole("status").filter({ hasText: "Falha simulada" }).waitFor();
@@ -153,8 +164,7 @@ async function run() {
         await dialog.getByRole("heading", { name: "Registrar recebimento", exact: true }).waitFor();
         assert.equal(writes.at(-1)!.body.tipo, "receber");
         assert.equal(writes.at(-1)!.body.forma_pagamento_id, undefined);
-        await dialog.getByRole("combobox", { name: "Forma de pagamento", exact: true }).click();
-        await page.getByRole("option", { name: "Pix", exact: true }).click();
+        await selectPayment(dialog);
         await dialog.getByRole("button", { name: /Confirmar baixa/ }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.path, `/lancamentos/${accounts.at(-1)!.id}/baixar`);
@@ -163,29 +173,22 @@ async function run() {
         dialog = page.getByRole("dialog");
         await dialog.getByRole("heading", { name: "Nova Conta a Pagar", exact: true }).waitFor();
         await fillAccount();
-        await dialog.getByRole("button", { name: /^Gravar →$/ }).click();
+        await dialog.getByRole("button", { name: "Gravar", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.body.tipo, "pagar");
         assert.equal(writes.at(-1)!.body.num_doc, "DOC-123");
         assert.equal(writes.at(-1)!.body.observacoes, "Observação preservada");
-        await page.getByRole("button", { name: "Receber", exact: true }).click();
-        dialog = page.getByRole("dialog");
-        await fillAccount();
-        await dialog.getByRole("combobox", { name: "Forma para baixa imediata", exact: true }).click();
-        await page.getByRole("option", { name: "Pix", exact: true }).click();
-        await dialog.getByRole("button", { name: /^Gravar →$/ }).click();
-        await dialog.waitFor({ state: "hidden" });
-        assert.equal(writes.at(-1)!.body.forma_pagamento_id, paymentForm, "Gravar preserva baixa imediata existente");
+        assert.equal(accounts.at(-1)!.saldo, 200, "Gravar cria a conta em aberto");
         await page.getByRole("button", { name: "Pagar", exact: true }).click();
         dialog = page.getByRole("dialog");
         await fillAccount();
-        await dialog.getByRole("combobox", { name: "Forma para baixa imediata", exact: true }).click();
-        await page.getByRole("option", { name: "Pix", exact: true }).click();
         await dialog.getByRole("button", { name: "Gravar + Baixa", exact: true }).click();
         await dialog.getByRole("heading", { name: "Registrar pagamento", exact: true }).waitFor();
-        assert.equal(writes.at(-1)!.body.forma_pagamento_id, undefined, "Gravar + Baixa aguarda confirmação da baixa");
-        assert.equal(await dialog.locator('input[name="forma_pagamento_id"]').inputValue(), paymentForm);
+        const beforeCancelling = writes.length;
         await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(writes.length, beforeCancelling);
+        assert.equal(accounts.at(-1)!.saldo, 200);
         await page.getByRole("button", { name: "Receber", exact: true }).click();
         dialog = page.getByRole("dialog");
         await fillAccount();
@@ -196,8 +199,7 @@ async function run() {
         assert.equal(accounts.length, nextIndex + 3);
         assert.equal(await dialog.locator('input[name="valor"]').inputValue(), "66.67");
         assert.equal(writes.at(-1)!.path, "/lancamentos/parcelado");
-        await dialog.getByRole("combobox", { name: "Forma de pagamento", exact: true }).click();
-        await page.getByRole("option", { name: "Pix", exact: true }).click();
+        await selectPayment(dialog);
         await dialog.getByRole("button", { name: /Confirmar baixa/ }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.path, `/lancamentos/${accounts[nextIndex].id}/baixar`);
@@ -206,7 +208,7 @@ async function run() {
         dialog = page.getByRole("dialog");
         await fillAccount();
         await dialog.locator('input[name="parcelas"]').fill("3");
-        await dialog.getByRole("button", { name: /^Gravar →$/ }).click();
+        await dialog.getByRole("button", { name: "Gravar", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.path, "/lancamentos/parcelado");
         assert.equal(writes.at(-1)!.body.tipo, "pagar");
@@ -219,14 +221,14 @@ async function run() {
         await yearResponse;
         await page.waitForFunction(() => localStorage.getItem("fluxo-dashboard-year") === "2025");
         assert.ok(requestedYears.includes(2025));
-        await page.locator(".page-heading h1").click();
+        await yearInput.press("Tab");
         await screenshot("dashboard-ano-2025");
         await page.reload();
         await page.waitForFunction(() => (document.querySelector('input[aria-label="Ano das baixas"]') as HTMLInputElement)?.value === "2025");
         await page.evaluate(() => localStorage.setItem("fluxo-dashboard-year", "invalid"));
         await page.reload();
         await page.waitForFunction(() => (document.querySelector('input[aria-label="Ano das baixas"]') as HTMLInputElement)?.value === String(new Date().getFullYear()));
-        await page.getByRole("button", { name: "Nova conta", exact: true }).click();
+        await page.locator(".page-heading").getByRole("button", { name: "Nova conta", exact: true }).click();
         dialog = page.getByRole("dialog");
         await dialog.getByRole("heading", { name: "Nova Conta", exact: true }).waitFor();
         await dialog.getByRole("combobox", { name: "Tipo", exact: true }).waitFor();
@@ -241,10 +243,11 @@ async function run() {
         assert.equal(await page.getByRole("option", { name: "Plano receber", exact: true }).count(), 0);
         await page.getByRole("option", { name: "Plano ambos", exact: true }).click();
         await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+        await page.getByRole("button", { name: "Descartar e fechar", exact: true }).click();
         await page.getByRole("button", { name: "Contas", exact: true }).click();
         await page.locator("tbody tr").filter({ hasText: "Conta existente" }).click();
         dialog = page.getByRole("dialog");
-        assert.equal(await dialog.getByRole("combobox", { name: "Tipo", exact: true }).isVisible(), true);
+        assert.equal(await dialog.locator('input[name="tipo"]').inputValue(), "pagar");
         assert.equal(await dialog.locator(".account-create-layout").count(), 0);
         assert.equal(await dialog.getByRole("button", { name: /Salvar alterações/ }).isVisible(), true);
         assert.equal(await dialog.getByRole("button", { name: "Gravar + Baixa", exact: true }).count(), 0);
@@ -263,25 +266,18 @@ async function run() {
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.body.observacoes, "Edição preservada");
         assert.equal(writes.at(-1)!.body.parcelas, undefined);
-        await page.locator("tbody tr").filter({ hasText: "Conta existente" }).getByRole("button", { name: "Dar baixa", exact: true }).click();
+        await page.locator("tbody tr").filter({ hasText: "Conta existente" }).getByTitle("Registrar pagamento", { exact: true }).click();
         const settlementDialog = page.locator(".modal-backdrop .modal-card");
-        await settlementDialog.locator('input[name="valor"]').fill("110");
-        await settlementDialog.getByRole("combobox", { name: "Forma de pagamento", exact: true }).click();
-        await page.getByRole("option", { name: "Pix", exact: true }).click();
-        const beforeConfirmation = writes.length;
-        await settlementDialog.getByRole("button", { name: /Confirmar baixa/ }).click();
+        await settlementDialog.getByLabel("Valor do saldo a baixar", { exact: true }).fill("110");
+        await selectPayment(settlementDialog);
+        await settlementDialog.getByRole("status").filter({ hasText: "Acréscimo automático" }).waitFor();
+        assert.equal(Number(await settlementDialog.locator('input[name="acrescimo"]').inputValue()), 10);
         const confirmation = page.locator(".message-box");
-        await confirmation.getByRole("heading", { name: "Confirmar acréscimo", exact: true }).waitFor();
-        assert.match(await confirmation.innerText(), /10,00/);
-        await confirmation.getByRole("button", { name: "Cancelar", exact: true }).click();
-        assert.equal(writes.length, beforeConfirmation);
-        assert.equal(await settlementDialog.locator('input[name="valor"]').inputValue(), "110");
         await settlementDialog.getByRole("button", { name: /Confirmar baixa/ }).click();
-        await confirmation.getByRole("button", { name: "Adicionar acréscimo e dar baixa", exact: true }).click();
         await settlementDialog.waitFor({ state: "hidden" });
-        assert.equal(writes.at(-1)!.body.acrescimo_confirmado, 10);
-        assert.equal(writes.at(-1)!.body.saldo_confirmado, 100);
-        assert.equal(accounts[0].acrescimo, 10);
+        assert.equal(writes.at(-1)!.body.acrescimo, 10);
+        assert.equal(writes.at(-1)!.body.valor, 110);
+        assert.equal(accounts[0].saldo, 0);
         const genericId = randomUUID();
         accounts.push({ id: genericId, empresa_id: company, descricao: "Conta baixa por cadastro", tipo: "receber", valor: 100, saldo: 80, status: "parcial", data_vencimento: "2026-10-30", competencia: "2026-10-01" });
         await page.getByRole("button", { name: "Baixas", exact: true }).click();
@@ -289,9 +285,12 @@ async function run() {
         let genericDialog = page.locator(".modal-backdrop .modal-card");
         await genericDialog.getByRole("combobox", { name: "Cliente ou descrição da conta", exact: true }).click();
         await page.getByRole("option", { name: "Conta baixa por cadastro · Recebimento", exact: true }).click();
-        await genericDialog.getByRole("combobox", { name: "Forma de pagamento", exact: true }).click();
-        await page.getByRole("option", { name: "Pix", exact: true }).click();
+        await selectPayment(genericDialog);
         await genericDialog.locator('input[name="valor"]').fill("90");
+        const beforeExtra = writes.length;
+        await genericDialog.getByRole("button", { name: /Cadastrar/ }).click();
+        await confirmation.getByRole("button", { name: "Cancelar", exact: true }).click();
+        assert.equal(writes.length, beforeExtra);
         await genericDialog.getByRole("button", { name: /Cadastrar/ }).click();
         await confirmation.getByRole("button", { name: "Adicionar acréscimo e dar baixa", exact: true }).click();
         await genericDialog.waitFor({ state: "hidden" });
@@ -326,7 +325,7 @@ async function run() {
         // Sessão Chromium com touch emulado; continua usando a API simulada.
         const touch = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "America/Sao_Paulo" });
         const touchPage = await touch.newPage();
-        await touchPage.route("http://localhost:3000/**", mockApi);
+        await touchPage.route(api + "/**", mockApi);
         await touchPage.goto((process.env.AUDIT_FRONTEND_URL || "http://127.0.0.1:5175") + "/lancamentos");
         await touchPage.getByRole("button", { name: "Pagar", exact: true }).tap();
         await touchPage.getByRole("heading", { name: "Nova Conta a Pagar", exact: true }).waitFor();

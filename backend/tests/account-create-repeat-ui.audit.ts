@@ -64,16 +64,16 @@ async function run() {
         await person.waitFor({ state: 'hidden' });
         assert.equal(await account.locator('input[name="pessoa_id"]').inputValue(), client);
         await keep.check();
-        await account.getByRole('button', { name: 'Gravar →', exact: true }).dblclick();
+        await account.getByRole('button', { name: 'Gravar', exact: true }).dblclick();
         await page.waitForFunction(() => !document.querySelector('.modal-actions button.button-primary[disabled]'));
-        await account.getByRole('button', { name: 'Gravar →', exact: true }).waitFor({ state: 'visible' });
+        await account.getByRole('button', { name: 'Gravar', exact: true }).waitFor({ state: 'visible' });
         assert.equal(writes.length, 1);
         assert.equal(await keep.isChecked(), true);
         assert.equal(await account.locator('input[name="valor"]').inputValue(), '123.45');
         assert.equal(await account.getByRole('combobox', { name: 'Descrição', exact: true }).inputValue(), 'Conta de teste');
         failAccount = true;
         const failureResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/lancamentos' && response.request().method() === 'POST' && response.status() === 400);
-        await account.getByRole('button', { name: 'Gravar →', exact: true }).click();
+        await account.getByRole('button', { name: 'Gravar', exact: true }).click();
         await failureResponse;
         await page.waitForFunction(() => !document.querySelector('.modal-actions button.button-primary[disabled]'));
         assert.equal(writes.length, 1); assert.equal(await keep.isChecked(), true);
@@ -84,7 +84,7 @@ async function run() {
         assert.equal(writes.length, 2); assert.notEqual(writes[0].id, writes[1].id);
         assert.equal(writes[1].body.pessoa_id, client); assert.equal(writes[1].body.valor, 123.45);
         await keep.uncheck();
-        await account.getByRole('button', { name: 'Gravar →', exact: true }).click();
+        await account.getByRole('button', { name: 'Gravar', exact: true }).click();
         await account.waitFor({ state: 'hidden' });
         await page.locator('.account-create-buttons').getByRole('button', { name: 'Pagar', exact: true }).click();
         assert.equal(await account.getByLabel('Manter dados para cadastrar outra conta', { exact: true }).isChecked(), false);

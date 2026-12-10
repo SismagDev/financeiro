@@ -22,7 +22,7 @@ async function run() {
         await client.query("BEGIN");
         await client.query("SET LOCAL lock_timeout = '5s'");
         for (const id of companies) await client.query("INSERT INTO empresas (id,nome,ativo) VALUES ($1,'Auditoria temporária',TRUE)", [id]);
-        const company = companies[0], form = randomUUID();
+        const company = companies[0], bank = randomUUID(), form = randomUUID();
         const legacy = (await client.query("INSERT INTO planos_contas (empresa_id,descricao) VALUES ($1,'Plano anterior') RETURNING id", [company])).rows[0].id;
         const migration = (await readFile("migrations/012_tipo_plano_contas.sql", "utf8")).replace(/^BEGIN;\s*/i, "").replace(/COMMIT;\s*$/i, "");
         await client.query(migration);
@@ -31,7 +31,8 @@ async function run() {
         const planIds: Record<string, string> = { ambos: legacy };
         for (const tipo of ["receber", "pagar"]) planIds[tipo] = (await client.query("INSERT INTO planos_contas (empresa_id,descricao,tipo) VALUES ($1,$2::text,$2::text) RETURNING id", [company, tipo])).rows[0].id;
         const foreignPlan = (await client.query("INSERT INTO planos_contas (empresa_id,descricao) VALUES ($1,'Outro plano') RETURNING id", [companies[1]])).rows[0].id;
-        await client.query("INSERT INTO formas_pagamento (id,empresa_id,descricao,tipo) VALUES ($1,$2,'Pix temporário','pix')", [form, company]);
+        await client.query("INSERT INTO bancos (id,empresa_id,descricao) VALUES ($1,$2,'Banco temporário')", [bank, company]);
+        await client.query("INSERT INTO formas_pagamento (id,empresa_id,descricao,tipo,banco_id) VALUES ($1,$2,'Pix temporário','pix',$3)", [form, company, bank]);
         const base = { descricao: "Conta temporária", valor: 100, data_vencimento: "2099-01-10", competencia: "2099-01-01" };
         for (const tipo of ["receber", "pagar"] as const) {
             for (const planType of [tipo, "ambos"]) await createLaunches(company, { ...base, tipo, plano_conta_id: planIds[planType] }, client);
@@ -125,8 +126,8 @@ async function run() {
         for (const tipo of ["receber", "pagar"] as const) {
             const account = await createLaunches(company, { ...base, tipo }, client);
             const endpoint = tipo === "receber" ? "/recebimentos" : "/movimentacoes";
-            const settlement = await request(endpoint, "POST", { lancamento_id: account.id, forma_pagamento_id: form, valor: 110, acrescimo_confirmado: 10, saldo_confirmado: 100 });
-            assert.equal(settlement.status, 201);
+            const settlement = await request(endpoint, "POST", { lancamento_id: account.id, banco_id: bank, forma_pagamento_id: form, valor: 110, acrescimo_confirmado: 10, saldo_confirmado: 100 });
+            assert.equal(settlement.status, 201, JSON.stringify(settlement.body));
             assert.equal((await request(`${endpoint}/${settlement.body.id}`, "PATCH", { valor: 115, acrescimo_confirmado: 5, saldo_confirmado: 110 })).status, 200);
             assert.equal(Number((await get(account.id!)).acrescimo), 15);
         }

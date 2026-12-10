@@ -23,7 +23,7 @@ export const listShape = {
 };
 export const listSchema = z.object(listShape);
 export type ListQuery = z.infer<typeof listSchema>;
-type Config = { table: string; fields: string[]; searchFields?: string[] };
+type Config = { table: string; fields: string[]; searchFields?: string[]; source?: string; dateColumn?: string };
 
 // As duas origens mantêm identidade e data próprias mesmo na listagem unificada.
 export const settlementsSql = (scope = "$1", cash = false) => ["movimentacoes", "recebimentos"].map(table => {
@@ -95,9 +95,9 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
         FROM lancamentos l LEFT JOIN pessoas p ON p.id = l.pessoa_id AND p.empresa_id = l.empresa_id
         LEFT JOIN planos_contas pc ON pc.id = l.plano_conta_id AND pc.empresa_id = l.empresa_id
         WHERE l.empresa_id = ANY($1::uuid[])${descriptionPlan} ${query.opcoes === "descricoes" ? "ORDER BY lower(btrim(l.descricao)), l.id" : ""}`;
-    const source = launches ? query.opcoes ? launchOptions : launchesListSql : settlements ? settlementsSql("$1", cash) : `SELECT t.*${config.table === "formas_pagamento" ? ", b.descricao AS banco_descricao" : ""}
+    const source = config.source ?? (launches ? query.opcoes ? launchOptions : launchesListSql : settlements ? settlementsSql("$1", cash) : `SELECT t.*${config.table === "formas_pagamento" ? ", b.descricao AS banco_descricao" : ""}
         FROM ${config.table} t ${config.table === "formas_pagamento" ? "LEFT JOIN bancos b ON b.id = t.banco_id AND b.empresa_id = t.empresa_id" : ""}
-        WHERE t.empresa_id = ANY($1::uuid[])`;
+        WHERE t.empresa_id = ANY($1::uuid[])`);
     if (!settlements) {
         const reserved = ids.map(id => historicalRecordId(id, config.table)).filter(Boolean);
         if (reserved.length) clauses.push(`id <> ALL(${param(reserved)}::uuid[])`);
@@ -137,8 +137,8 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
     if (query.forma_pagamento_id) clauses.push(launches
         ? `EXISTS (SELECT 1 FROM (${settlementsSql()}) s WHERE s.lancamento_id = base.id AND s.empresa_id = base.empresa_id AND s.forma_pagamento_id = ${param(query.forma_pagamento_id)})`
         : `forma_pagamento_id = ${param(query.forma_pagamento_id)}`);
-    const dateColumn = launches ? "data_vencimento" : "data_baixa";
-    if (launches || settlements) {
+    const dateColumn = config.dateColumn ?? (launches ? "data_vencimento" : "data_baixa");
+    if (launches || settlements || config.dateColumn) {
         // As datas financeiras são dias civis. Inclui integralmente ambos os limites.
         if (query.data_inicial) clauses.push(`${dateColumn} >= ${param(query.data_inicial)}::date`);
         if (query.data_final) clauses.push(`${dateColumn} < (${param(query.data_final)}::date + 1)`);
@@ -155,7 +155,7 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
     // Usa o mesmo texto exibido no seletor de contas; descrições livres têm rótulo próprio.
     const optionLabel = launches && query.opcoes !== "descricoes"
         ? "concat_ws(' · ', NULLIF(pessoa_nome, ''), NULLIF(descricao, ''), CASE WHEN tipo = 'receber' THEN 'Recebimento' ELSE 'Pagamento' END)"
-        : people ? "nome" : "descricao";
+        : people || config.table === "funcionarios" ? "nome" : "descricao";
     const accountOrder = [mapped, ...["tipo", "data_vencimento", "pessoa_nome", "descricao", "num_doc", "valor"].filter(column => column !== mapped)]
         .map((column, index) => {
             const expression = column === "valor" ? "(valor - COALESCE(desconto,0) + COALESCE(acrescimo,0))"

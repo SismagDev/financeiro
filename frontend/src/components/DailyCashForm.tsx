@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { BankPaymentFields, type BankPayment } from "./BankPaymentFields";
 import { Combobox } from "./Combobox";
+import { ContextHelp } from "./ContextHelp";
 import { Icon } from "./Icon";
 import { localDateInputValue } from "../utils/dates";
 import type { OptionLoader, Row } from "../types";
@@ -55,7 +56,9 @@ export function DailyCashForm({ lookups, loadOptions, busy, onSave, onCancel, in
                 <label className="form-field full-field"><span>Observações <small className="optional-label">Opcional</small></span><textarea rows={4} maxLength={5000} value={notes} disabled={busy} onChange={event => setNotes(event.target.value)} /></label>
             </div></div>
             <aside className="account-installment-panel daily-cash-settlements" aria-label="Baixas">
-                <h3><Icon name="wallet" /> Baixas</h3>
+                <ContextHelp title="Baixas" icon={<Icon name="wallet" />}>
+                    Use <strong>Adicionar baixa</strong> para registrar cada recebimento. O valor restante fica em aberto.
+                </ContextHelp>
                 <div className="form-grid daily-cash-bank-fields">
                     <BankPaymentFields banks={lookups.bancos || []} paymentForms={lookups.formas || []} loadOptions={loadOptions} value={payment} onChange={setPayment} required={false} disabled={busy} />
                 </div>
@@ -65,7 +68,7 @@ export function DailyCashForm({ lookups, loadOptions, busy, onSave, onCancel, in
                 </div>
                 <ul className="daily-cash-entries">{visibleSettlements.map(row => <li key={row.id}>
                     <span>{String(lookups.formas?.find(form => form.id === row.forma_pagamento_id)?.descricao || "Forma de pagamento")}<small>{String(lookups.bancos?.find(bank => bank.id === row.banco_id)?.descricao || "Banco")}</small></span>
-                    <b>{money(Math.round(row.valor * 100))}</b><button type="button" className="icon-button" aria-label="Remover baixa" disabled={busy} onClick={() => setSettlements(rows => rows.filter(item => item.id !== row.id))}><Icon name="close" size={16} /></button>
+                    <b>{money(Math.round(row.valor * 100))}</b><button type="button" className="icon-button" aria-label="Remover baixa" disabled={busy} onClick={() => setSettlements(rows => rows.filter(item => item.id !== row.id))}><Icon name="trash" size={16} /></button>
                 </li>)}</ul>
                 {pageCount > 1 && <div className="daily-cash-entry-pages" role="group" aria-label="Páginas de baixas">
                     <button type="button" className="icon-button" aria-label="Baixas anteriores" disabled={busy || currentPage === 1} onClick={() => setSettlementPage(currentPage - 1)}>←</button>
@@ -77,7 +80,7 @@ export function DailyCashForm({ lookups, loadOptions, busy, onSave, onCancel, in
             </aside>
         </div>
         {error && <p className="field-hint" role="alert">{error}</p>}
-        <div className="modal-actions"><button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}>Cancelar</button>
-            <button className="button button-primary" disabled={busy || remaining < 0}>{busy && <span className="spinner" />} Gravar Caixa Diário</button></div>
+        <div className="modal-actions"><button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}><Icon name="close" size={16} /> Cancelar</button>
+            <button className="button button-primary" disabled={busy || remaining < 0}>{busy ? <span className="spinner" /> : <Icon name="save" size={16} />} Gravar Caixa Diário</button></div>
     </form>;
 }

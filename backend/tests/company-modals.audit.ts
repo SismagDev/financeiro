@@ -23,10 +23,13 @@ async function run() {
         push("/bancos", { id: ids.banco, descricao: `${company.identificador} banco`, ativo: true });
         push("/formas-pagamento", { id: ids.forma, descricao: `${company.identificador} forma`, tipo: "pix", banco_id: ids.banco, ativo: true });
         push("/planos-contas", { id: ids.plano, descricao: `${company.identificador} plano` });
-        for (const tipo of ["pagar", "receber"]) push("/lancamentos", { id: ids[tipo], descricao: `${company.identificador} ${tipo}`, tipo, valor: 1000, saldo: 990, status: "parcial", numero: tipo === "pagar" ? 1 : 2, data_vencimento: due, competencia: due.slice(0, 7) + "-01", pessoa_id: ids.pessoa, plano_conta_id: ids.plano });
-        push("/lancamentos", { id: ids.semBaixa, descricao: `${company.identificador} sem baixa`, tipo: "pagar", valor: 1000, saldo: 1000, status: "pendente", numero: 3, data_vencimento: due, competencia: due.slice(0, 7) + "-01" });
-        push("/movimentacoes", { id: ids.pagamento, lancamento_id: ids.pagar, forma_pagamento_id: ids.forma, valor: 10, data_movimentacao: due });
-        push("/recebimentos", { id: ids.recebimento, lancamento_id: ids.receber, forma_pagamento_id: ids.forma, valor: 10, data_recebimento: due });
+        for (const tipo of ["pagar", "receber"]) push("/lancamentos", { id: ids[tipo], descricao: `${company.identificador} ${tipo}`, tipo, valor: 1000, saldo: 990, status: "parcial", quantidade_baixas: 1, numero: tipo === "pagar" ? 1 : 2, data_vencimento: due, competencia: due.slice(0, 7) + "-01", pessoa_id: ids.pessoa, plano_conta_id: ids.plano });
+        push("/lancamentos", { id: ids.semBaixa, descricao: `${company.identificador} sem baixa`, tipo: "pagar", valor: 1000, saldo: 1000, status: "pendente", quantidade_baixas: 0, numero: 3, data_vencimento: due, competencia: due.slice(0, 7) + "-01" });
+        for (const [table, id, accountId, description, nature] of [
+            ["movimentacoes", ids.pagamento, ids.pagar, "pagar", "Pagamento"],
+            ["recebimentos", ids.recebimento, ids.receber, "receber", "Recebimento"],
+        ]) push("/" + table, { id, lancamento_id: accountId, banco_id: ids.banco, forma_pagamento_id: ids.forma,
+            valor: 10, origem: table, natureza: nature, descricao: `${company.identificador} ${description}`, data_baixa: due });
     }
     const writes: { method: string; endpoint: string; empresa: string; body: Row }[] = [];
     const errors: string[] = [];
@@ -41,12 +44,24 @@ async function run() {
             if (request.resourceType() === "document") return route.continue();
             if (url.pathname === "/auth/me") return route.fulfill({ json: { data: { id: "company-modal-audit", nome: "Auditoria", email: "audit@invalid", role: "comum" } } });
             if (url.pathname === "/empresas") return route.fulfill({ json: { data: companies } });
-            if (url.pathname === "/caixa") return route.fulfill({ json: { data: [] } });
+            const list = (data: Row[]) => route.fulfill({ json: { data, meta: { pagina: 1, paginas: 1, total: data.length } } });
+            if (url.pathname === "/caixa") return list([]);
+            if (url.pathname === "/lancamentos" && url.searchParams.has("resumo")) return route.fulfill({ json: {
+                data: { rows: [], flowRows: [], overdueRows: [], overdue: 0, receber: 0, pagar: 0, totalPaid: 0 },
+            } });
             const endpoint = Object.keys(rows).find(path => url.pathname === path || url.pathname.startsWith(path + "/"));
             if (!endpoint) return route.continue();
             const empresa = request.headers()["x-empresa-id"]!;
             if (!companies.some(company => company.id === empresa)) return route.fulfill({ status: 403, json: { message: "Empresa inválida" } });
-            if (request.method() === "GET") return route.fulfill({ json: { data: rows[endpoint]!.filter(row => row.empresa_id === empresa) } });
+            if (request.method() === "GET") {
+                const scope = url.searchParams.get("empresas")?.split(",") ?? [empresa];
+                const availableRows = url.searchParams.has("unificadas") ? [...rows["/movimentacoes"], ...rows["/recebimentos"]] : rows[endpoint]!;
+                const items = availableRows.filter(row => scope.includes(String(row.empresa_id)));
+                if (url.pathname !== endpoint) return route.fulfill({ json: { data: items.find(row => row.id === url.pathname.split("/").at(-1)) } });
+                const bank = url.searchParams.get("banco_id"), account = url.searchParams.get("lancamento_id"), search = url.searchParams.get("busca");
+                return list(items.filter(row => (!bank || row.banco_id === bank) && (!account || row.lancamento_id === account)
+                    && (!search || String(row.nome || row.descricao || "").toLowerCase().includes(search.toLowerCase()))));
+            }
             const body: Row = request.postDataJSON();
             writes.push({ endpoint: url.pathname, method: request.method(), empresa, body });
             for (const [field, path] of [["pessoa_id", "/pessoas"], ["banco_id", "/bancos"], ["plano_conta_id", "/planos-contas"], ["forma_pagamento_id", "/formas-pagamento"], ["lancamento_id", "/lancamentos"]]) {
@@ -59,6 +74,7 @@ async function run() {
                 Object.assign(row, body);
                 return route.fulfill({ json: { id } });
             }
+            if (url.pathname.endsWith("/baixar")) return route.fulfill({ status: 201, json: { id: url.pathname.split("/")[2] } });
             const id = randomUUID();
             rows[endpoint]!.push({ ...body, id, empresa_id: empresa, numero: 99, status: "pendente", created_at: new Date().toISOString() });
             return route.fulfill({ json: { id, ...(url.pathname.endsWith("parcelado") ? { ids: [id], parcelas: 2 } : {}) } });
@@ -72,8 +88,10 @@ async function run() {
             await page.locator(".page-heading h1").waitFor();
             await page.locator(".table-loading").waitFor({ state: "hidden" });
         }
-        async function create(_resource: Resource) {
-            await page.locator(".page-heading > button").click();
+        async function create(resource: Resource) {
+            const heading = page.locator(".page-heading");
+            if (resource.key === "lancamentos") await heading.getByRole("button", { name: "Pagar", exact: true }).click();
+            else await heading.locator(".button-primary").click();
             return page.getByRole("dialog");
         }
         async function scenario(name: string, action: () => Promise<void>) {
@@ -81,8 +99,12 @@ async function run() {
             try { await action(); passed++; }
             catch (error) { failures.push({ scenario: name, error: error instanceof Error ? error.message : String(error) }); }
             finally {
-                const close = page.locator(".modal-backdrop .modal-head .icon-button");
-                while (await close.count()) await close.last().click();
+                const close = page.locator(".modal-backdrop .modal-head .icon-button:visible");
+                while (await close.count()) {
+                    await close.last().click();
+                    const discard = page.getByRole("button", { name: "Descartar e fechar", exact: true });
+                    if (await discard.isVisible()) await discard.click();
+                }
             }
         }
         async function submit(dialog: Locator, expectedCompany: string, method: string) {
@@ -100,7 +122,6 @@ async function run() {
             } else if (resource.key === "lancamentos") {
                 await dialog.getByRole("combobox", { name: "Descrição", exact: true }).fill("Conta nova");
                 await dialog.locator('input[name="valor"]').fill("20");
-                await choose(dialog, "Tipo", "A pagar");
                 await dialog.locator('input[name="data_vencimento"]').fill(due);
                 await choose(dialog, "Cliente", `${company.identificador} pessoa`);
                 await choose(dialog, "Plano de contas", `${company.identificador} plano`);
@@ -108,6 +129,7 @@ async function run() {
                 const combo = dialog.getByRole("combobox", { name: "Cliente ou descrição da conta", exact: true });
                 await combo.click();
                 await page.getByRole("option").filter({ hasText: `${company.identificador} pagar` }).first().click();
+                await choose(dialog, "Banco", `${company.identificador} banco`);
                 await choose(dialog, "Forma de pagamento", `${company.identificador} forma`);
                 await dialog.locator('input[name="valor"]').fill("1");
             } else {
@@ -119,10 +141,11 @@ async function run() {
             }
         }
         await page.goto(base);
-        await page.getByRole("button", { name: "Nova conta", exact: true }).waitFor();
+        await page.locator(".page-heading").getByRole("button", { name: "Nova conta", exact: true }).waitFor();
         await page.locator(".company-switch").click();
         await page.getByRole("checkbox", { name: "Empresa B", exact: true }).check();
-        await page.locator("h1").click();
+        await page.locator(".company-switch").click();
+        const accounts = resources.find(resource => resource.key === "lancamentos")!;
         const audited = [...resources.filter(resource => ["pessoas", "formas", "bancos", "planos", "lancamentos"].includes(resource.key)), baixasResource];
         for (const resource of audited) {
             await navigate(resource.title);
@@ -130,9 +153,8 @@ async function run() {
                 await page.getByLabel("Filtrar por empresa").selectOption(b!.id);
                 const dialog = await create(resource);
                 const select = dialog.getByLabel("Empresa do cadastro");
-                assert.equal(await select.inputValue(), a!.id, "Cadastro deve iniciar na primeira marcada, independentemente do filtro");
+                assert.equal(await select.inputValue(), b!.id, "Cadastro deve iniciar na empresa filtrada");
                 assert.deepEqual(await select.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), [a!.id, b!.id]);
-                await select.selectOption(b!.id);
                 await fill(resource, dialog);
                 await submit(dialog, b!.id, "POST");
             });
@@ -152,6 +174,7 @@ async function run() {
             await dialog.getByLabel("Empresa do cadastro").selectOption(b!.id);
             await dialog.getByRole("combobox", { name: "Cliente ou descrição da conta", exact: true }).click();
             await page.getByRole("option").filter({ hasText: "B receber" }).first().click();
+            await choose(dialog, "Banco", "B banco");
             await choose(dialog, "Forma de pagamento", "B forma");
             await dialog.locator('input[name="valor"]').fill("1");
             await submit(dialog, b!.id, "POST");
@@ -172,41 +195,45 @@ async function run() {
             await row.locator(".settle-row-button").click();
             if (overlay) await page.getByRole("dialog").getByRole("button", { name: "Dar baixa", exact: true }).click();
             const dialog = overlay ? page.getByRole("dialog", { name: "Registrar baixa", exact: true }) : page.getByRole("dialog").last();
+            await choose(dialog, "Banco", "B banco");
             await dialog.getByRole("combobox", { name: "Forma de pagamento", exact: true }).click();
             assert.equal(await page.getByRole("option", { name: "A forma", exact: true }).count(), 0);
             await page.getByRole("option", { name: "B forma", exact: true }).click();
-            await dialog.locator('input[name="valor"]').fill("1");
+            await dialog.getByLabel("Valor do saldo a baixar", { exact: true }).fill("1");
             await submit(dialog, b!.id, "POST");
             assert.equal(writes.at(-1)!.endpoint, `/lancamentos/${ref[b!.id]![overlay ? "pagar" : "semBaixa"]}/baixar`);
         });
         await navigate("Contas");
         await page.getByLabel("Filtrar por empresa").selectOption("");
-        await scenario("Contas: troca A→B limpa cliente, descrição, plano e forma", async () => {
-            const dialog = await create(resources[0]!);
-            for (const [label, option] of [["Cliente", "A pessoa"], ["Plano de contas", "A plano"], ["Forma para baixa imediata", "A forma"]]) await choose(dialog, label!, option!);
+        await scenario("Contas: troca A→B limpa cliente, descrição e plano", async () => {
+            const dialog = await create(accounts);
+            for (const [label, option] of [["Cliente", "A pessoa"], ["Plano de contas", "A plano"]]) await choose(dialog, label!, option!);
             await dialog.getByRole("combobox", { name: "Descrição", exact: true }).fill("Descrição A");
             await dialog.getByLabel("Empresa do cadastro").selectOption(b!.id);
-            for (const name of ["Cliente", "Descrição", "Plano de contas", "Forma para baixa imediata"]) assert.equal(await dialog.getByRole("combobox", { name, exact: true }).inputValue(), "");
-            for (const [label, expected, forbidden] of [["Cliente", "B pessoa", "A pessoa"], ["Plano de contas", "B plano", "A plano"], ["Forma para baixa imediata", "B forma", "A forma"], ["Descrição", "B pagar", "A pagar"]]) {
+            for (const name of ["Cliente", "Descrição", "Plano de contas"]) assert.equal(await dialog.getByRole("combobox", { name, exact: true }).inputValue(), "");
+            for (const [label, expected, forbidden] of [["Cliente", "B pessoa", "A pessoa"], ["Plano de contas", "B plano", "A plano"], ["Descrição", "B pagar", "A pagar"]]) {
                 await dialog.getByRole("combobox", { name: label!, exact: true }).click();
-                assert.equal(await page.getByRole("option", { name: expected, exact: true }).count(), 1);
+                const option = page.getByRole("option", { name: expected, exact: true });
+                await option.waitFor();
                 assert.equal(await page.getByRole("option", { name: forbidden, exact: true }).count(), 0);
+                await option.click();
             }
         });
         await scenario("Contas: cadastro rápido de cliente usa empresa B", async () => {
-            const dialog = await create(resources[0]!);
+            const dialog = await create(accounts);
             await dialog.getByLabel("Empresa do cadastro").selectOption(b!.id);
             await dialog.getByRole("combobox", { name: "Cliente", exact: true }).fill("Cliente inline novo");
             await dialog.getByRole("button", { name: "Adicionar cliente", exact: true }).click();
-            await dialog.getByRole("button", { name: "Salvar cliente", exact: true }).click();
-            await dialog.locator(".inline-client").waitFor({ state: "hidden" });
+            const clientEditor = page.getByRole("dialog", { name: "Cadastrar cliente", exact: true });
+            await clientEditor.getByRole("button", { name: "Salvar cliente", exact: true }).click();
+            await clientEditor.waitFor({ state: "hidden" });
             assert.equal(writes.at(-1)!.empresa, b!.id);
             assert.equal(writes.at(-1)!.endpoint, "/pessoas");
         });
         // Os estados de visibilidade/habilitação são exercitados em cada formulário.
         await page.locator(".company-switch").click();
         await page.getByRole("checkbox", { name: "Empresa A", exact: true }).uncheck();
-        await page.locator("h1").click();
+        await page.locator(".company-switch").click();
         for (const resource of audited) {
             await navigate(resource.title);
             await scenario(`${resource.title}: somente B marcada desabilita e grava em B`, async () => {
@@ -223,7 +250,7 @@ async function run() {
         for (const resource of audited) {
             await navigate(resource.title);
             await scenario(`${resource.title}: uma vinculada oculta e grava em B`, async () => {
-                assert.equal(await page.getByLabel("Filtrar por empresa").count(), 0);
+                assert.ok(await page.getByLabel("Filtrar por empresa").isDisabled());
                 const dialog = await create(resource);
                 assert.equal(await dialog.getByLabel("Empresa do cadastro").count(), 0);
                 await fill(resource, dialog);

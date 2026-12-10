@@ -53,18 +53,14 @@ export async function registerUser(req: Request, res: Response) {
 }
 
 export async function update(req: Request, res: Response) {
-    const idUserAtualizar = req.params.id;
-    if (!idUserAtualizar || typeof idUserAtualizar !== "string" || idUserAtualizar === "undefined") {
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
         return res.status(400).json({ message: "O ID do usuário não foi informado" });
     }
 
+    const idUserAtualizar = id.data.toLowerCase();
     const usuarioLogado = req.currentUser;
-
-    const usuarioAtualizar = await findUserByIdService(idUserAtualizar);
-    // se usuário não existe, retorna 404
-    if (!usuarioAtualizar) return res.status(400).json({ message: "Usuário não existe" });
-
-    if (usuarioLogado?.role !== "admin" && usuarioLogado?.id !== usuarioAtualizar.id) {
+    if (usuarioLogado?.role !== "admin" && usuarioLogado?.id !== idUserAtualizar) {
         return res
             .status(403)
             .json({ message: "O usuário logado não tem permissão para atualizar este usuário" });
@@ -183,6 +179,7 @@ export async function update(req: Request, res: Response) {
         }
 
         const result = await updateUserService(idUserAtualizar, updateData);
+        if (!result) return res.status(400).json({ message: "Usuário não existe" });
 
         // Remove user do cache
         if (data.senha_nova) await destroyUserSessions(idUserAtualizar);
@@ -249,7 +246,7 @@ export function logout(req: Request, res: Response): void {
 
             res.clearCookie(AUTH_COOKIE_NAME, {
                 httpOnly: true,
-                secure: true,
+                secure: process.env.NODE_ENV === "production",
                 sameSite: "lax",
             });
 

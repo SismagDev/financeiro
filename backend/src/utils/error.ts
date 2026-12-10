@@ -4,5 +4,5 @@ export function gerarMensagemErroController(e: unknown, mensagemHumanizada: stri
     const msg = e instanceof Error ? e.message : typeof e === "string" ? e : mensagemHumanizada;
     if (process.env.NODE_ENV === "development") console.log(msg);
 
-    return msg;
+    return mensagemHumanizada;
 }

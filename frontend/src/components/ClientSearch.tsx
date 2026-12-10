@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Combobox } from "./Combobox";
+import { Icon } from "./Icon";
 import { RecordFormFields } from "./RecordFormFields";
 import { resources } from "../data/resources";
 import type { OptionLoader, Row } from "../types";
@@ -35,8 +36,8 @@ export function ClientSearch({ rows, selectedRow, onCreate, loadOptions, modalCr
         <RecordFormFields fields={fields.map(field => field.name === "observacoes" ? { ...field, name: "pessoa_observacoes" } : field)} selectedRow={{ nome: search, cliente: true }} lookups={{}} editing={false} />
         {error && <div className="inline-error" role="alert">{error}</div>}
         <div className="modal-actions">
-            <button type="button" className="button button-quiet" disabled={busy} onClick={() => { dialog.current?.close(); setCreating(false); setError(""); }}>Cancelar cadastro</button>
-            <button type="button" className="button button-primary" disabled={busy} onClick={event => void save(event.currentTarget.closest("fieldset")!)}>Salvar cliente</button>
+            <button type="button" className="button button-quiet" disabled={busy} onClick={() => { dialog.current?.close(); setCreating(false); setError(""); }}><Icon name="close" size={16} /> Cancelar cadastro</button>
+            <button type="button" className="button button-primary" disabled={busy} onClick={event => void save(event.currentTarget.closest("fieldset")!)}><Icon name="save" size={16} /> Salvar cliente</button>
         </div>
     </fieldset>;
     return <div className="form-field full-field client-search">

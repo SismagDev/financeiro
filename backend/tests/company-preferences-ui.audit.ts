@@ -6,6 +6,7 @@ import { chromium, type Route } from "playwright";
 import type { Company, Row } from "../../frontend/src/types";
 
 const output = process.env.AUDIT_OUTPUT || "../.audit/company-preferences";
+const frontend = new URL(process.env.AUDIT_FRONTEND_URL || "http://127.0.0.1:5173").origin;
 async function run() {
     await mkdir(output, { recursive: true });
     const browser = await chromium.launch({ headless: true });
@@ -38,7 +39,7 @@ async function run() {
     page.on("pageerror", error => errors.push(error.message));
     async function mockApi(route: Route) {
         const request = route.request(), url = new URL(request.url()), path = url.pathname, scope = request.headers()["x-empresa-id"] || "";
-        if (url.origin === "http://127.0.0.1:5173") return route.continue();
+        if (url.origin === frontend) return route.continue();
         const list = (data: Row[]) => route.fulfill({ json: { data, meta: { pagina: 1, paginas: 1, total: data.length, pagar: 230, receber: 320 }, saldo_atual: 0 } });
         if (request.method() === "GET") {
             reads.push(path + url.search);
@@ -78,7 +79,7 @@ async function run() {
     const shot = (name: string) => page.screenshot({ path: `${output}/${name}.png`, fullPage: false });
     const noOverflow = async (label: string) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, label);
     try {
-        await page.goto("http://127.0.0.1:5173/lancamentos");
+        await page.goto(frontend + "/lancamentos");
         await page.locator(".resource-lancamentos tbody tr").first().waitFor();
         assert.equal(await page.locator(".due-urgent").count(), 3);
         assert.equal(await page.locator(".due-attention").count(), 1);
@@ -124,7 +125,7 @@ async function run() {
         assert.equal(await dialog.locator('input[name="pessoa_id"]').inputValue(), "");
         await dialog.getByRole("combobox", { name: "Descrição", exact: true }).fill("Clone revisado");
         await shot("clone-desktop");
-        await dialog.getByRole("button", { name: /^Gravar →$/ }).click();
+        await dialog.getByRole("button", { name: "Gravar", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.path, "/lancamentos");
         assert.equal(writes.at(-1)!.company, a.id);
@@ -135,7 +136,7 @@ async function run() {
         await page.getByRole("button", { name: `Clonar conta: ${accounts[0].descricao}`, exact: true }).click();
         await dialog.locator('input[name="banco_id"]').waitFor({ state: "attached" });
         await dialog.getByRole("combobox", { name: "Descrição", exact: true }).fill("Clone com instituição");
-        await dialog.getByRole("button", { name: /^Gravar →$/ }).click();
+        await dialog.getByRole("button", { name: "Gravar", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.at(-1)!.body.banco_id, bank.id, "vínculo válido com a instituição é preservado");
         await page.getByRole("button", { name: `Clonar conta: ${accounts[2].descricao}`, exact: true }).click();
@@ -183,17 +184,22 @@ async function run() {
 
         for (const width of [390, 360]) {
             await page.setViewportSize({ width, height: 844 });
-            await page.goto("http://127.0.0.1:5173/lancamentos");
+            await page.goto(frontend + "/lancamentos");
             await page.locator(".resource-lancamentos tbody tr").first().waitFor();
             await noOverflow(`Contas sem overflow em ${width}px`);
             await shot(`contas-mobile-${width}`);
-            await page.getByRole("button", { name: /^Clonar conta:/ }).first().click();
+            const writesBefore = writes.length;
+            await page.getByRole("button", { name: `Ações da conta: ${original[0].descricao}`, exact: true }).click();
+            const menu = page.getByRole("menu", { name: "Ações da conta", exact: true });
+            await menu.getByRole("menuitem", { name: "Clonar conta", exact: true }).click();
             await dialog.locator('input[name="valor"]').waitFor();
+            await menu.waitFor({ state: "hidden" });
             assert.equal(await dialog.evaluate(element => element.scrollWidth > element.clientWidth + 1), false);
-            await dialog.getByRole("button", { name: /^Gravar →$/ }).scrollIntoViewIfNeeded();
+            await dialog.getByRole("button", { name: "Gravar", exact: true }).scrollIntoViewIfNeeded();
             await shot(`clone-mobile-${width}`);
             await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
             await dialog.waitFor({ state: "hidden" });
+            assert.equal(writes.length, writesBefore, "abrir e cancelar o clone no celular não grava");
         }
         await page.setViewportSize({ width: 390, height: 844 });
         await page.getByRole("button", { name: "Abrir navegação", exact: true }).click();
@@ -212,15 +218,15 @@ async function run() {
         for (const width of [1440, 390]) {
             await page.setViewportSize({ width, height: 900 });
             for (const path of ["/", "/caixa", "/pessoas", "/bancos", "/formas-pagamento", "/planos-contas", "/tipos-caixa-diario", "/baixas"]) {
-                await page.goto("http://127.0.0.1:5173" + path);
+                await page.goto(frontend + path);
                 await page.locator(".page-content").waitFor();
                 await page.waitForFunction(() => !document.querySelector(".table-loading, .full-loader"));
                 await noOverflow(`${path} sem overflow em ${width}px`);
                 if (!["/", "/caixa"].includes(path)) {
-                    await page.locator(".list-heading > .button-primary").click();
+                    await page.locator(".list-heading .button-primary").click();
                     await dialog.locator(".form-grid").waitFor();
                     assert.equal(await dialog.evaluate(element => element.scrollWidth > element.clientWidth + 1), false, `formulário ${path} sem overflow em ${width}px`);
-                    const save = dialog.getByRole("button", { name: /^Cadastrar →$/ });
+                    const save = dialog.getByRole("button", { name: "Cadastrar", exact: true });
                     await save.scrollIntoViewIfNeeded();
                     const box = await save.boundingBox();
                     assert.ok(box && box.y >= 0 && box.y + box.height <= 900, `ação do formulário ${path} acessível`);
@@ -234,11 +240,30 @@ async function run() {
         const phone = await touch.newPage();
         phone.on("pageerror", error => errors.push(error.message));
         await phone.route("**/*", mockApi);
-        await phone.goto("http://127.0.0.1:5173/lancamentos");
-        await phone.locator(".resource-lancamentos tbody tr").first().waitFor();
-        await phone.getByRole("button", { name: /^Clonar conta:/ }).first().tap();
-        await phone.getByRole("dialog").locator('input[name="valor"]').waitFor();
+        await phone.goto(frontend + "/lancamentos");
+        const writesBeforeTouch = writes.length;
+        await phone.getByRole("button", { name: `Ações da conta: ${original[1].descricao}`, exact: true }).tap();
+        const touchMenu = phone.getByRole("menu", { name: "Ações da conta", exact: true });
+        await touchMenu.getByRole("menuitem", { name: "Clonar conta", exact: true }).tap();
+        const touchDialog = phone.getByRole("dialog", { name: "Cadastro", exact: true });
+        await touchDialog.getByRole("heading", { name: "Nova Conta a Receber", exact: true }).waitFor();
+        await touchMenu.waitFor({ state: "hidden" });
+        assert.equal(writes.length, writesBeforeTouch, "abrir o clone por toque não grava");
+        assert.equal(await touchDialog.locator('input[name="valor"]').inputValue(), "115");
+        assert.equal(await touchDialog.locator('input[name="parcelas"]').inputValue(), "1");
+        await touchDialog.getByRole("combobox", { name: "Descrição", exact: true }).fill("Clone salvo por toque");
         await phone.screenshot({ path: `${output}/clone-toque.png` });
+        await touchDialog.getByRole("button", { name: "Gravar", exact: true }).tap();
+        await touchDialog.waitFor({ state: "hidden" });
+        assert.equal(writes.length, writesBeforeTouch + 1);
+        const savedByTouch = writes.at(-1)!;
+        assert.equal(savedByTouch.path, "/lancamentos");
+        assert.equal(savedByTouch.company, a.id);
+        assert.equal(savedByTouch.body.valor, 115);
+        for (const field of ["id", "status", "grupo_parcelamento_id", "numero_parcela", "total_parcelas", "importacao_id", "baixas_pendentes"]) assert.equal(field in savedByTouch.body, false);
+        const touchClone = accounts.find(row => row.descricao === "Clone salvo por toque");
+        assert.ok(touchClone?.id && touchClone.id !== original[1].id);
+        assert.deepEqual(accounts.slice(0, original.length), original, "o clone por toque também preserva a origem");
         await touch.close();
         assert.deepEqual(errors, []);
         console.log("OK: preferências por empresa, limites, clonagem sem escrita ao abrir e sem alterar origem, dependências, filtros preservados, carregamento sob demanda e revisão de 9 telas desktop/mobile.");

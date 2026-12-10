@@ -52,10 +52,10 @@ export function AccountSettlements({ account, data, busy, formatValue, onRemove,
         <div className="settlement-heading"><div><h3>{compact ? "Baixas da Conta" : `Baixas da conta ${String(account.numero || "")}`}</h3>
             <p>Saldo em aberto: {formatValue("valor", remainingAmount(account, data))}</p></div>
             {canSettle && <button type="button" className="button button-primary" disabled={busy} onClick={onSettle}>
-                <Icon name="plus" size={17} /> Dar baixa</button>}
+                <Icon name="document" size={17} /> Dar baixa</button>}
         </div>
         {!compact && <SettlementFilters filters={filters} onChange={setFilters} paymentForms={data.formas || []} loadOptions={loadOptions}>
-            <button type="button" className="filter-button reset-settlement-filters" onClick={() => setFilters({ formaPagamento: "", dataInicial: "", dataFinal: "" })}>Remover filtros</button>
+            <button type="button" className="filter-button reset-settlement-filters" onClick={() => setFilters({ formaPagamento: "", dataInicial: "", dataFinal: "" })}><Icon name="filterClear" size={16} /> Remover filtros</button>
         </SettlementFilters>}
         <div className="table-wrap settlement-list"><table className="data-table settlement-table">
             <thead><tr><th>Data de pagamento</th><th>Forma de pagamento</th><th>Valor</th><th aria-label="Ações" /></tr></thead>

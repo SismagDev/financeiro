@@ -41,9 +41,19 @@ async function run(){
   await page.getByRole('heading',{name:'Movimentações do extrato'}).waitFor();
   assert.equal(await page.locator('.recon-columns>section').first().getByText('Original',{exact:true}).count(),0,'movimentos não exibem o botão Original');
   await page.getByText('Possíveis vínculos primeiro · pontos decrescentes · data como desempate',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Ajuda: como são calculados os pontos?',exact:true}).click();
-  await page.getByRole('dialog',{name:'Como são calculados os pontos?',exact:true}).getByRole('heading',{name:'Conciliação bancária · até 100 pontos',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  async function checkScoreHelp(title:string){
+   const help=page.getByRole('button',{name:'Ajuda: como são calculados os pontos?',exact:true});
+   const content=page.locator(`[id="${await help.getAttribute('aria-controls')}"]`);
+   assert.equal(await help.getAttribute('aria-expanded'),'false');
+   await help.click();
+   await content.getByRole('heading',{name:title,exact:true}).waitFor();
+   assert.equal(await help.getAttribute('aria-expanded'),'true');
+   assert.equal(await page.getByRole('dialog').count(),0,'a ajuda abre junto ao título');
+   assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'texto da pontuação cabe no painel');
+   await help.click();
+   await content.waitFor({state:'hidden'});
+  }
+  await checkScoreHelp('Conciliação bancária · até 100 pontos');
   assert.ok(await page.getByRole('heading',{name:/Movimentações do extrato/}).evaluate(el=>{const title=el.querySelector('span')!.getBoundingClientRect(),help=el.querySelector('button')!.getBoundingClientRect();return help.x>title.right&&Math.abs(help.y+help.height/2-title.y-title.height/2)<2;}),'interrogação alinhada à direita do título');
   assert.equal(await page.locator('.recon-bank').count(),2);
   const columns=await page.locator('.recon-columns>section').evaluateAll(nodes=>nodes.map(n=>({x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y})));
@@ -112,15 +122,16 @@ async function run(){
   await settings.getByText('Trânsito Rede',{exact:false}).waitFor();
   await settings.getByRole('button',{name:'Fechar',exact:true}).click();
   await cardHelp.click();
-  await page.getByRole('button',{name:'Ajuda: como são calculados os pontos?',exact:true}).click();
-  await page.getByRole('dialog',{name:'Como são calculados os pontos?',exact:true}).getByRole('heading',{name:'Conciliação de cartões · até 95 pontos',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  await checkScoreHelp('Conciliação de cartões · até 95 pontos');
+  await page.setViewportSize({width:390,height:844});
+  await checkScoreHelp('Conciliação de cartões · até 95 pontos');
+  await page.setViewportSize({width:1440,height:1000});
   await page.getByText('Rede · loja-rede',{exact:true}).first().waitFor();
   const feeCheckbox=page.getByRole('checkbox',{name:'Contabilizar taxas '+cardIds[0],exact:true});
   const feeRow=page.locator('article').filter({has:feeCheckbox});
   const feesHelp=feeRow.getByRole('button',{name:'Ajuda: Selecionar taxas para contabilizar',exact:true});
   await feesHelp.click();
-  await feeRow.getByText('Ao concluir o vínculo de um recebível, a Central contabiliza as taxas automaticamente',{exact:false}).waitFor();
+  await feeRow.getByText('Ao conciliar todo o recebível, as taxas comprovadas no relatório',{exact:false}).waitFor();
   assert.equal(await feeCheckbox.isChecked(),false,'abrir a ajuda não seleciona taxas');
   await feesHelp.click();
   assert.equal(writes.length,1,'digitar filtro e gerar sugestões não grava conciliações');

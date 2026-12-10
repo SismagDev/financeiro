@@ -176,7 +176,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             {error && <button type="button" onClick={() => setRetry(value => value + 1)}>{error} Tentar novamente</button>}
             {remote?.key === remoteKey && remote.hasMore && <button type="button" disabled={pending} onClick={() => setRequestedPage(remote.page + 1)}>Carregar mais opções</button>}
             {!loadingOptions && !error && !matches.length && <span>{allowCustom ? "Nova descrição: continue digitando para cadastrar." : "Nenhuma opção encontrada."}</span>}
-            {!loadingOptions && !error && !matches.length && onCreate && <button type="button" onClick={() => { onCreate(query ?? ""); input.current?.setCustomValidity(""); setQuery(null); setOpen(false); }}>Adicionar cliente</button>}
+            {!loadingOptions && !error && !matches.length && onCreate && <button type="button" className="icon-label" onClick={() => { onCreate(query ?? ""); input.current?.setCustomValidity(""); setQuery(null); setOpen(false); }}><Icon name="plus" size={16} /> Adicionar cliente</button>}
         </div>}
     </div>;
 }

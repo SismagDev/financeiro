@@ -5,6 +5,7 @@ import { SettlementForm } from "./components/SettlementForm";
 import { DailyCashForm, type DailyCashValues } from "./components/DailyCashForm";
 import { DailyCashImport, type DailyCashImportHandle } from "./components/DailyCashImport";
 import { CompanySelect } from "./components/CompanySelect";
+import { ReportButton } from "./components/ReportButton";
 import { companyRows, toggleCompany } from "./utils/companies";
 import { netAmount, remainingAmount, settlementPrincipal } from "./utils/accounts";
 import { accountFormSnapshot, cloneAccountValues } from "./utils/account-form";
@@ -17,6 +18,8 @@ import "./App.css";
 import "./theme.css";
 import { competenceDate, competenceLabel, localDateInputValue, savedDashboardYear } from "./utils/dates";
 
+import { notifyExpiredSession, SESSION_CHANGE } from "./utils/session";
+
 const API = import.meta.env.VITE_API_URL || "http://localhost:3000";
 const EMPTY_ROWS: Row[] = [];
 type Toast = { message: string; type: "success" | "error" };
@@ -27,6 +30,7 @@ const DashboardPage = lazy(loadDashboard);
 const CashPage = lazy(loadCash);
 const ResourcePage = lazy(loadResource);
 const ReconciliationPage = lazy(() => import('./pages/ReconciliationPage').then(m => ({ default: m.ReconciliationPage })));
+const ValesPage = lazy(() => import("./pages/ValesPage").then(({ ValesPage }) => ({ default: ValesPage })));
 function preloadPage(page: string) {
     const load = page === "dashboard" ? loadDashboard : page === "caixa" ? loadCash : loadResource;
     void load().catch(() => { /* A navegação poderá tentar carregar novamente. */ });
@@ -41,38 +45,32 @@ async function api(path: string, options: RequestInit = {}, empresaId?: string) 
     const headers = new Headers(options.headers);
     if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     if (empresaId) headers.set("x-empresa-id", empresaId);
-    const response = await fetch(`${API}${path}`, { ...options, headers, credentials: "include" });
+    const response = await fetch(`${API}${path}`, { ...options, headers, credentials: "include", cache: "no-store" });
+    if (!path.startsWith("/auth/")) notifyExpiredSession(response);
     const body = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok) throw Object.assign(new Error(body?.message || "Não foi possível concluir a solicitação."), { status: response.status });
     return body;
 }
 
 function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
-    const [register, setRegister] = useState(false);
     const [revealPassword, setRevealPassword] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-    const [notice, setNotice] = useState("");
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (busy) return;
         setBusy(true);
         setError("");
-        setNotice("");
         const data = Object.fromEntries(new FormData(event.currentTarget));
         try {
-            if (register) {
-                await api("/auth/register", { method: "POST", body: JSON.stringify(data) });
-                setRegister(false);
-                setNotice("Conta criada. Entre com seu e-mail e senha para continuar.");
-            } else {
-                const result = await api("/auth/login", {
-                    method: "POST",
-                    body: JSON.stringify({ email: data.email, password: data.password }),
-                });
-                onLogin(result.data);
-            }
+            const result = await api("/auth/login", {
+                method: "POST",
+                body: JSON.stringify({ email: data.email, password: data.password }),
+            });
+            onLogin(result.data);
         } catch (e) {
-            setError(e instanceof Error ? e.message : "Não foi possível entrar.");
+            setError(e instanceof TypeError ? "Sem conexão com o servidor. Verifique a conexão e tente novamente."
+                : e instanceof Error ? e.message : "Não foi possível entrar.");
         } finally {
             setBusy(false);
         }
@@ -143,24 +141,8 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
                 </div>
                 <form className="auth-card" onSubmit={submit}>
                     <span className="eyebrow muted">BEM-VINDO AO FLUXO</span>
-                    <h2>{register ? "Crie sua conta" : "Acesse sua conta"}</h2>
-                    <p className="auth-subtitle">
-                        {register
-                            ? "Leva menos de um minuto para começar."
-                            : "Entre para acompanhar as finanças da sua empresa."}
-                    </p>
-                    {register && (
-                        <label>
-                            Seu nome
-                            <input
-                                name="nome"
-                                autoComplete="name"
-                                placeholder="Como podemos chamar você?"
-                                required
-                                minLength={2}
-                            />
-                        </label>
-                    )}
+                    <h2>Acesse sua conta</h2>
+                    <p className="auth-subtitle">Entre para acompanhar as finanças da sua empresa.</p>
                     <label>
                         E-mail
                         <input
@@ -176,35 +158,17 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
                         <span className="password-field"><input
                             name="password"
                             type={revealPassword ? "text" : "password"}
-                            autoComplete={register ? "new-password" : "current-password"}
-                            placeholder="Mínimo de 6 caracteres"
+                            autoComplete="current-password"
                             required
-                            minLength={6}
                         /><button type="button" className="password-toggle" aria-label={revealPassword ? "Ocultar senha" : "Revelar senha"} aria-pressed={revealPassword} onClick={() => setRevealPassword(!revealPassword)}><Icon name={revealPassword ? "eyeOff" : "eye"} /></button></span>
                     </label>
-                    {error && <div className="inline-error">{error}</div>}
-                    {notice && <div className="inline-success">{notice}</div>}
+                    {error && <div className="inline-error" role="alert">{error}</div>}
                     <button className="button button-primary auth-submit" disabled={busy}>
                         {busy && <span className="spinner" />}
-                        {busy ? "Aguarde..." : register ? "Criar conta" : "Entrar"}
-                        <span className="button-arrow">→</span>
+                        {busy ? "Aguarde..." : "Entrar"}
+                        <span className="button-arrow" aria-hidden="true">→</span>
                     </button>
-                    <div className="auth-switch">
-                        {register ? "Já tem uma conta?" : "Ainda não tem uma conta?"}{" "}
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setRegister(!register);
-                                setError("");
-                                setNotice("");
-                            }}
-                        >
-                            {register ? "Fazer login" : "Criar conta"}
-                        </button>
-                    </div>
-                    <p className="auth-secure">
-                        <Icon name="check" size={15} /> Seus dados ficam protegidos.
-                    </p>
+                    <p className="auth-switch">Para obter acesso, fale com o administrador.</p>
                 </form>
                 <span className="auth-copyright">© 2026 Fluxo Financeiro</span>
             </section>
@@ -212,7 +176,7 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
     );
 }
 
-function App() {
+function App({ logout }: { logout: () => void }) {
     useModalScrollLock();
     const [user, setUser] = useState<User | null>(null);
     const [authChecked, setAuthChecked] = useState(false);
@@ -512,11 +476,11 @@ function App() {
 
     const fetchOptions = useCallback(async (source: string, query: string, nextPage: number, ids: string[], version: number) => {
         const descriptions = source === "descricoes" || source.startsWith("descricoes:");
-        const key = source.startsWith("planos:") ? "planos" : source === "formasAtivas" || source.startsWith("formasBanco:") ? "formas" : descriptions ? "lancamentos" : source;
+        const key = source === "funcionariosAtivos" ? "funcionarios" : source.startsWith("planos:") ? "planos" : source === "formasAtivas" || source.startsWith("formasBanco:") ? "formas" : descriptions ? "lancamentos" : source;
         const endpoint = resources.find(item => item.key === key)?.endpoint;
         if (!endpoint || !ids.length) return { options: [], hasMore: false };
         const params = new URLSearchParams({ pagina: String(nextPage), tamanho: "50", empresas: ids.join(","), busca: query, opcoes: descriptions ? "descricoes" : "true" });
-        if (source === "formasAtivas" || source.startsWith("formasBanco:")) params.set("ativo", "true");
+        if (source === "formasAtivas" || source === "funcionariosAtivos" || source.startsWith("formasBanco:")) params.set("ativo", "true");
         if (source.startsWith("formasBanco:")) params.set("banco_id", source.slice("formasBanco:".length));
         if (source.startsWith("planos:")) params.set("tipo_conta", source.split(":")[1]);
         if (source.startsWith("descricoes:")) params.set("plano_conta_id", source.slice("descricoes:".length));
@@ -530,6 +494,8 @@ function App() {
     }, []);
     const loadFormOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, formCompanyId ? [formCompanyId] : [], formVersion.current), [fetchOptions, formCompanyId]);
     const loadFilterOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, scopeKey ? scopeKey.split(",") : [], formVersion.current), [fetchOptions, scopeKey]);
+    const loadValeOptions = useCallback((source: string, query: string, nextPage: number, ids: string[]) =>
+        fetchOptions(source, query, nextPage, ids, formVersion.current), [fetchOptions]);
     const loadQuickSettlementOptions = useCallback((row: Row): OptionLoader => (source, query, nextPage) =>
         fetchOptions(source, query, nextPage, [String(row.empresa_id)], formVersion.current), [fetchOptions]);
     const detailAccountId = selectedRow?.id, detailCompanyId = selectedRow?.empresa_id, detailType = selectedRow?.tipo;
@@ -551,6 +517,7 @@ function App() {
     };
 
     async function onLogin(nextUser: User) {
+        broadcastSessionChange();
         setUser(nextUser);
         setAuthChecked(true);
         if (nextUser.role === "admin") { setLoading(false); return; }
@@ -563,21 +530,6 @@ function App() {
             setCompany(null);
         }
         setLoading(false);
-    }
-    async function logout() {
-        try {
-            await api("/auth/logout", { method: "POST" });
-        } finally {
-            setUser(null);
-            formVersion.current++; alertVersion.current++;
-            setSummary(null); setAlerts(null); setListResult(null);
-            activeCompanyId.current = null;
-            setLoadedCompanyId(null); setNotificationsOpen(false);
-            setLookups({});
-            setCompany(null);
-            setCompanies([]); setSelectedCompanyIds([]); setCompanyFilter(""); loadVersion.current++;
-            localStorage.removeItem("fluxo-company");
-        }
     }
     function changeCompany(next: Company) {
         const ids = toggleCompany(selectedCompanyIds, next.id);
@@ -650,7 +602,7 @@ function App() {
         const extraCents = Math.round(value * 100) - balanceCents;
         if (extraCents <= 0) return {};
         const formatted = (extraCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-        if (!(await ask({ title: "Confirmar acréscimo", message: `O valor da baixa supera o saldo em ${formatted}. Deseja adicionar esse acréscimo somente a esta conta/parcela e registrar a baixa?`, confirmLabel: "Adicionar acréscimo e dar baixa" })) || version !== formVersion.current) return null;
+        if (!(await ask({ title: "Confirmar acréscimo", message: `O valor da baixa supera o saldo em ${formatted}. Deseja adicionar esse acréscimo somente a esta conta/parcela e registrar a baixa?`, confirmLabel: "Adicionar acréscimo e dar baixa", confirmIcon: "document" })) || version !== formVersion.current) return null;
         return { acrescimo_confirmado: extraCents / 100, saldo_confirmado: balanceCents / 100 };
     }
 
@@ -673,7 +625,7 @@ function App() {
         for (const field of resource.fields) {
             const value = form.get(field.name);
             if (field.type === "checkbox") payload[field.name] = value === "on";
-            else if (["observacoes", "razao_social", "endereco", "responsavel_nome", "responsavel_cpf", "num_doc", "agencia", "conta"].includes(field.name)) payload[field.name] = String(value || "").trim() || null;
+            else if (["observacoes", "razao_social", "endereco", "responsavel_nome", "responsavel_cpf", "num_doc", "agencia", "conta", "cpf", "contato"].includes(field.name)) payload[field.name] = String(value || "").trim() || null;
             else if (field.name === "competencia" && typeof value === "string") payload[field.name] = competenceDate(value);
             else if ((field.name === "plano_conta_id" || field.name === "pessoa_id") && value === "" && modal === "edit") payload[field.name] = null;
             else if (typeof value === "string" && value !== "")
@@ -833,7 +785,7 @@ function App() {
 
     async function removeSettlement(row: Row) {
         if (row.pendente) { setPendingSettlements(rows => rows.filter(item => item.id !== row.id)); return; }
-        if (!company || !selectedRow || busy || !(await ask({ title: "Excluir baixa", message: "Remover esta baixa? O saldo da conta será atualizado.", confirmLabel: "Excluir baixa", danger: true }))) return;
+        if (!company || !selectedRow || busy || !(await ask({ title: "Excluir baixa", message: "Remover esta baixa? O saldo da conta será atualizado.", confirmLabel: "Excluir baixa", confirmIcon: "trash", danger: true }))) return;
         if (activeCompanyId.current !== company.id) return;
         const key = selectedRow.tipo === "receber" ? "recebimentos" : "movimentacoes";
         setBusy(true);
@@ -868,7 +820,7 @@ function App() {
     }
 
     async function removeRow(row: Row) {
-        if (!company || !resource || !(await ask({ title: "Excluir registro", message: `Excluir este registro de ${resource.singular}?`, confirmLabel: "Excluir registro", danger: true })))
+        if (!company || !resource || !(await ask({ title: "Excluir registro", message: `Excluir este registro de ${resource.singular}?`, confirmLabel: "Excluir registro", confirmIcon: "trash", danger: true })))
             return;
         if (activeCompanyId.current !== company.id) return;
         try {
@@ -945,7 +897,7 @@ function App() {
         const version = formVersion.current;
         closingModal.current = true;
         try {
-            if (changed && !(await ask({ title: "Descartar alterações?", message: "Existem alterações pendentes. Deseja descartá-las e fechar? As baixas pendentes também serão descartadas.", confirmLabel: "Descartar e fechar", danger: true }))) return;
+            if (changed && !(await ask({ title: "Descartar alterações?", message: "Existem alterações pendentes. Deseja descartá-las e fechar? As baixas pendentes também serão descartadas.", confirmLabel: "Descartar e fechar", confirmIcon: "close", danger: true }))) return;
             if (version === formVersion.current) { setModal(null); setSelectedRow(null); }
         } finally { closingModal.current = false; }
     }
@@ -953,13 +905,15 @@ function App() {
         { key: "dashboard", title: "Visão geral", icon: "grid", section: "WORKSPACE" },
         { key: "lancamentos", title: "Contas", icon: "arrows", section: "FINANCEIRO" },
         { key: "pessoas", title: "Pessoas", icon: "users", section: "CADASTROS" },
+        { key: "funcionarios", title: "Funcionários", icon: "badge", section: "CADASTROS" },
         { key: "caixa", title: "Gestão de caixa", icon: "wallet", section: "FINANCEIRO" },
         { key: "conciliacao", title: "Conciliação Financeira", icon: "check", section: "FINANCEIRO" },
         { key: "formas", title: "Formas de pagamento", icon: "card", section: "CADASTROS" },
         { key: "bancos", title: "Bancos", icon: "bank", section: "CADASTROS" },
-        { key: "planos", title: "Planos de contas", icon: "grid", section: "CADASTROS" },
-        { key: "tiposCaixa", title: "Tipos de caixa diário", icon: "grid", section: "CADASTROS" },
-        { key: "baixas", title: "Baixas", icon: "check", section: "FINANCEIRO" },
+        { key: "planos", title: "Planos de contas", icon: "list", section: "CADASTROS" },
+        { key: "tiposCaixa", title: "Tipos de caixa diário", icon: "calendar", section: "CADASTROS" },
+        { key: "baixas", title: "Baixas", icon: baixasResource.icon, section: "FINANCEIRO" },
+        { key: "vales", title: "Vales", icon: "ticket", section: "FINANCEIRO" },
     ];
     const grouped = ["WORKSPACE", "FINANCEIRO", "CADASTROS"];
     const visibleRows = summary?.scope === dashboardScopeKey ? summary.rows : EMPTY_ROWS;
@@ -967,9 +921,14 @@ function App() {
     const cashOut = summary?.scope === dashboardScopeKey ? Number(summary.pagar) : 0;
     const flowRows = summary?.scope === dashboardScopeKey ? summary.flowRows : EMPTY_ROWS;
     const totalPaid = summary?.scope === dashboardScopeKey ? Number(summary.totalPaid) : 0;
+    const scopeCompanies = selectedCompanies.filter(item => scopeIds.includes(item.id));
+    const reportAction = page === "lancamentos" || page === "baixas" || page === "caixa"
+        ? <ReportButton key={filterKey} kind={page} path={pageQuery} companies={scopeCompanies} initial={cashInitial} request={api} />
+        : undefined;
 
     function displayValue(key: string, value: Row[string]) {
         if (key === "competencia") return competenceLabel(value) || "—";
+        if (key === "ativo" && page === "funcionarios") return value ? "Ativo" : "Inativo";
         if (value === null || value === undefined || value === "") return "—";
         if (key.includes("_id")) {
             const source =
@@ -1104,7 +1063,7 @@ function App() {
                         aria-label="Fechar navegação"
                     />
                 )}
-                <main className={`main-area ${["pessoas", "planos", "bancos", "formas", "tiposCaixa"].includes(page) ? "bounded-list-area" : ""}`} inert={Boolean(modal)}>
+                <main className={`main-area ${["pessoas", "funcionarios", "planos", "bancos", "formas", "tiposCaixa"].includes(page) ? "bounded-list-area" : ""}`} inert={Boolean(modal)}>
                     <header className="topbar">
                         <div className="topbar-left">
                             <button
@@ -1118,7 +1077,7 @@ function App() {
                             <div className="breadcrumbs">
                                 <span>Fluxo</span>
                                 <span className="crumb-sep">/</span>
-                                <b>{page === 'conciliacao' ? 'Conciliação Financeira' : resource?.title || "Visão geral"}</b>
+                                <b>{nav.find(item => item.key === page)?.title || "Visão geral"}</b>
                             </div>
                         </div>
                         <div className="topbar-actions">
@@ -1231,6 +1190,7 @@ function App() {
                                 totalPaid={totalPaid}
                                 overdue={overdue}
                                 formatValue={displayValue}
+                                navigationIcons={Object.fromEntries(nav.map(({ key, icon }) => [key, icon]))}
                                 onNavigate={navigate}
                                 onCreate={(key) => {
                                     navigate(key);
@@ -1239,6 +1199,8 @@ function App() {
                             />
                         ) : page === "conciliacao" ? (
                             <ReconciliationPage key={selectedCompanyIds.join(',')} companies={companies} selectedCompanyIds={selectedCompanyIds}/>
+                        ) : page === "vales" ? (
+                            <ValesPage key={scopeKey} companies={scopeCompanies} employees={dashboardData.funcionarios || EMPTY_ROWS} request={api} loadOptions={loadValeOptions} onEmployees={() => navigate("funcionarios")} />
                         ) : page === "caixa" ? (
                             <CashPage
                                 key={selectedCompanyIds.join(",") + ":" + companyFilter}
@@ -1252,11 +1214,13 @@ function App() {
                                 onPageChange={next => setPagination({ key: filterKey, page: next })}
                                 onInitialChange={setCashInitial}
                                 onRefresh={reloadCurrent}
+                                reportAction={reportAction}
                             />
                         ) : resource ? (
                             <ResourcePage
                                 key={company.id + resource.key}
                                 resource={resource}
+                                reportAction={reportAction}
                                 companies={companies}
                                 meta={listMeta}
                                 sort={sort}
@@ -1406,11 +1370,10 @@ function App() {
                                             className="button button-quiet"
                                             onClick={() => void requestCloseModal()}
                                         >
-                                            Cancelar
+                                            <Icon name="close" size={16} /> Cancelar
                                         </button>
                                         <button className="button button-primary" disabled={busy}>
-                                            {busy && <span className="spinner" />} {modal === "company-edit" ? "Salvar alterações" : "Criar empresa"}{" "}
-                                            <span>→</span>
+                                            {busy ? <span className="spinner" /> : <Icon name="save" size={16} />} Salvar alterações
                                         </button>
                                     </div>
                                 </form>
@@ -1445,18 +1408,17 @@ function App() {
                                             className="button button-quiet"
                                             onClick={() => void requestCloseModal()}
                                         >
-                                            Cancelar
+                                            <Icon name="close" size={16} /> Cancelar
                                         </button>
                                         <button
                                             className="button button-primary"
                                             disabled={busy}
                                         >
-                                            {busy && <span className="spinner" />}
-                                            {modal === "edit" ? "Salvar alterações" : resource?.key === "lancamentos" ? "Gravar" : "Cadastrar"}{" "}
-                                            <span>→</span>
+                                            {busy ? <span className="spinner" /> : <Icon name="save" size={16} />}
+                                            {modal === "edit" ? "Salvar alterações" : resource?.key === "lancamentos" ? "Gravar" : "Cadastrar"}
                                         </button>
                                         {modal === "create" && resource?.key === "lancamentos" && <button type="submit" name="acao" value="gravar-baixa" className="button button-secondary" disabled={busy} title="Grava a conta e abre a baixa. No parcelamento, abre a primeira parcela.">
-                                            <Icon name="check" size={18} /> Gravar + Baixa
+                                            <Icon name="save" size={16} /> Gravar + Baixa
                                         </button>}
                                     </div>
                                 </form>
@@ -1512,4 +1474,54 @@ function date(value: Row[string]) {
     return Number.isNaN(parsed.getTime()) ? raw : new Intl.DateTimeFormat("pt-BR").format(parsed);
 }
 
-export default App;
+function broadcastSessionChange() {
+    try {
+        localStorage.setItem(SESSION_CHANGE, String(performance.timeOrigin + performance.now()));
+    } catch { /* A sessão continua válida nesta aba quando o armazenamento está bloqueado. */ }
+}
+
+export default function SessionApp() {
+    const [revision, setRevision] = useState(0);
+    const [logoutError, setLogoutError] = useState("");
+    const loggingOut = useRef(false);
+
+    useEffect(() => {
+        function reset() {
+            setLogoutError("");
+            setRevision(value => value + 1);
+        }
+        function sync(event: StorageEvent) {
+            if (event.key === SESSION_CHANGE) reset();
+        }
+        window.addEventListener(SESSION_CHANGE, reset);
+        window.addEventListener("storage", sync);
+        return () => {
+            window.removeEventListener(SESSION_CHANGE, reset);
+            window.removeEventListener("storage", sync);
+        };
+    }, []);
+
+    async function logout() {
+        if (loggingOut.current) return;
+        loggingOut.current = true;
+        setLogoutError("");
+        try {
+            await api("/auth/logout", { method: "POST" });
+        } catch (error) {
+            if (!(error instanceof Error) || !("status" in error) || error.status !== 401) {
+                setLogoutError("Não foi possível encerrar a sessão. Verifique a conexão e tente novamente.");
+                return;
+            }
+        } finally { loggingOut.current = false; }
+        broadcastSessionChange();
+        window.dispatchEvent(new Event(SESSION_CHANGE));
+    }
+
+    return <>
+        <App key={revision} logout={() => void logout()} />
+        {logoutError && <div className="toast toast-error" role="alert">
+            {logoutError}
+            <button type="button" aria-label="Dispensar aviso" onClick={() => setLogoutError("")}><Icon name="close" size={16} /></button>
+        </div>}
+    </>;
+}

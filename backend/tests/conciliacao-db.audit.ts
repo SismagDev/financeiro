@@ -177,7 +177,7 @@ async function run(){
         await service.vincular(e,user,cardAllocations);
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,0,'confirmar composição remove depósito das pendências');
         const cardIds = cardAllocations.map(a=>a.cartao_id);
-        const fees = (await pool.query(`SELECT t.valor_centavos,m.natureza_financeira,m.banco_id,l.plano_conta_id
+        const fees = (await pool.query(`SELECT t.valor_centavos,m.natureza_financeira,l.banco_id,l.plano_conta_id
             FROM conciliacao_taxas t JOIN movimentacoes m ON m.empresa_id=t.empresa_id AND m.id=t.movimentacao_id
             JOIN lancamentos l ON l.empresa_id=t.empresa_id AND l.id=t.lancamento_id
             WHERE t.empresa_id=$1 AND t.cartao_id=ANY($2::uuid[])`,[e,cardIds])).rows;

@@ -17,6 +17,7 @@ type Props = {
     totalPaid: number;
     overdue: number;
     formatValue: (key: string, value: Row[string]) => string;
+    navigationIcons: Record<string, string>;
     onNavigate: (page: string) => void;
     onCreate: (page: string) => void;
 };
@@ -38,6 +39,7 @@ export function DashboardPage({
     totalPaid,
     overdue,
     formatValue,
+    navigationIcons,
     onNavigate,
     onCreate,
 }: Props) {
@@ -66,13 +68,13 @@ export function DashboardPage({
             <div className="page-heading">
                 <div>
                     <h1>
-                        <Icon name="grid" size={25} /> Olá, {user.nome?.split(" ")[0] || "tudo bem"}
+                        <Icon name={navigationIcons.dashboard} size={25} /> Olá, {user.nome?.split(" ")[0] || "tudo bem"}
                     </h1>
                     <p>Aqui está o resumo financeiro da sua empresa.</p>
                     {companyFilter}
                 </div>
                 <button className="button button-primary" onClick={() => onCreate("lancamentos")}>
-                    <Icon name="plus" size={18} /> Nova conta
+                    <Icon name={navigationIcons.lancamentos} size={18} /> Nova conta
                 </button>
             </div>
 
@@ -231,18 +233,18 @@ export function DashboardPage({
                     </div>
                     <div className="quick-list">
                         {[
-                            ["lancamentos", "Nova conta", "Registre uma entrada ou saída", "arrows"],
-                            ["pessoas", "Cadastrar pessoa", "Cliente ou fornecedor", "users"],
-                            ["caixa", "Ver gestão de caixa", "Acompanhe seu saldo em ordem", "wallet"],
-                            ["baixas", "Registrar baixa", "Dê baixa em um valor", "arrowDown"],
-                        ].map(([key, title, detail, icon]) => (
+                            ["lancamentos", "Nova conta", "Registre uma entrada ou saída"],
+                            ["pessoas", "Cadastrar pessoa", "Cliente ou fornecedor"],
+                            ["caixa", "Ver gestão de caixa", "Acompanhe seu saldo em ordem"],
+                            ["baixas", "Registrar baixa", "Dê baixa em um valor"],
+                        ].map(([key, title, detail]) => (
                             <button
                                 key={key}
                                 className="quick-link"
                                 onClick={() => (key === "caixa" ? onNavigate(key) : onCreate(key))}
                             >
                                 <span className="quick-icon">
-                                    <Icon name={icon} />
+                                    <Icon name={navigationIcons[key]} />
                                 </span>
                                 <span>
                                     <b>{title}</b>

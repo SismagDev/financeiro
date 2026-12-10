@@ -2,7 +2,17 @@ import type { Resource } from "../types";
 
 export const resources: Resource[] = [
     {
-        key: "tiposCaixa", title: "Tipos de caixa diário", endpoint: "/tipos-caixa-diario", singular: "tipo de caixa diário", icon: "grid",
+        key: "funcionarios", title: "Funcionários", endpoint: "/funcionarios", singular: "funcionário", icon: "badge",
+        fields: [
+            { name: "nome", label: "Nome", required: true, wide: true },
+            { name: "cpf", label: "CPF", maxLength: 14 },
+            { name: "contato", label: "Contato", maxLength: 100 },
+            { name: "ativo", label: "Funcionário ativo", type: "checkbox", wide: true },
+        ],
+        columns: [["nome", "Nome"], ["cpf", "CPF"], ["contato", "Contato"], ["ativo", "Situação"]],
+    },
+    {
+        key: "tiposCaixa", title: "Tipos de caixa diário", endpoint: "/tipos-caixa-diario", singular: "tipo de caixa diário", icon: "calendar",
         fields: [{ name: "descricao", label: "Nome", required: true, wide: true }],
         columns: [["descricao", "Tipo de caixa diário"]],
     },
@@ -132,7 +142,7 @@ export const resources: Resource[] = [
         title: "Planos de contas",
         endpoint: "/planos-contas",
         singular: "plano de contas",
-        icon: "grid",
+        icon: "list",
         fields: [{ name: "descricao", label: "Nome", required: true, wide: true },
             { name: "tipo", label: "Classificação", type: "select", required: true, options: [["pagar", "Pagar"], ["receber", "Receber"], ["ambos", "Receber/Pagar"]] }],
         columns: [["descricao", "Plano de contas"], ["tipo", "Classificação"]],
@@ -205,7 +215,7 @@ export const resources: Resource[] = [
 
 // A tela unificada continua usando os dois recursos de baixa existentes.
 export const baixasResource: Resource = {
-    key: "baixas", title: "Baixas", endpoint: "", singular: "baixa", icon: "arrows",
+    key: "baixas", title: "Baixas", endpoint: "", singular: "baixa", icon: "document",
     fields: resources.find(resource => resource.key === "movimentacoes")!.fields.map(field =>
         field.name === "lancamento_id" ? { ...field, label: "Cliente ou descrição da conta" } :
         field.name === "data_movimentacao" ? { ...field, name: "data_baixa" } : field),
@@ -219,6 +229,8 @@ export const pagePaths: Record<string, string> = {
     conciliacao: "/conciliacao",
     lancamentos: "/lancamentos",
     pessoas: "/pessoas",
+    funcionarios: "/funcionarios",
+    vales: "/vales",
     formas: "/formas-pagamento",
     bancos: "/bancos",
     planos: "/planos-contas",

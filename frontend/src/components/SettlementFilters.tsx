@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Combobox } from "./Combobox";
+import { Icon } from "./Icon";
 import { SearchInput } from "./SearchInput";
 import type { OptionLoader, Row } from "../types";
 
@@ -18,7 +19,7 @@ export function SettlementFilters({ search, onSearch, filters, onChange, payment
             {onSearch && <label className="filter-search">Cliente ou descrição
                 <SearchInput aria-label="Buscar cliente ou descrição" placeholder="Cliente ou descrição" value={search ?? ""} onChange={onSearch} />
             </label>}
-            <label>Forma de pagamento
+            <label><span className="icon-label"><Icon name="filter" size={14} /> Forma de pagamento</span>
                 <Combobox label="Filtrar por forma de pagamento" placeholder="Todas as formas" emptyLabel="Todas as formas"
                     source="formas" loadOptions={loadOptions}
                     value={filters.formaPagamento} options={paymentForms.map(item => [String(item.id), String(item.descricao)])}

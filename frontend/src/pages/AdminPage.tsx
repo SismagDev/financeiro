@@ -168,7 +168,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
         }
     }
     async function removeUser(item: AdminUser) {
-        if (!(await ask({ title: "Excluir usuário", message: `Excluir o usuário ${item.nome}?`, confirmLabel: "Excluir usuário", danger: true }))) return;
+        if (!(await ask({ title: "Excluir usuário", message: `Excluir o usuário ${item.nome}?`, confirmLabel: "Excluir usuário", confirmIcon: "trash", danger: true }))) return;
         try {
             await request(`/admin/users/${item.id}`, { method: "DELETE" });
             await load();
@@ -256,7 +256,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                 }
                             />
                         </label>
-                        <button className="button button-primary">Salvar</button>
+                        <button className="button button-primary"><Icon name="save" size={16} /> Salvar</button>
                         <button
                             type="button"
                             className="button button-quiet"
@@ -265,7 +265,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                 setEditingUser(null);
                             }}
                         >
-                            Cancelar
+                            <Icon name="close" size={16} /> Cancelar
                         </button>
                     </form>
                 )}
@@ -364,7 +364,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                 defaultValue={editingCompany?.cnpj || ""}
                             />
                         </label>
-                        <button className="button button-primary">Salvar</button>
+                        <button className="button button-primary"><Icon name="save" size={16} /> Salvar</button>
                         <button
                             type="button"
                             className="button button-quiet"
@@ -373,7 +373,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                 setEditingCompany(null);
                             }}
                         >
-                            Cancelar
+                            <Icon name="close" size={16} /> Cancelar
                         </button>
                     </form>
                 )}
@@ -453,7 +453,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                     required
                                 />
                             </label>
-                            <button className="button button-primary">Salvar licença</button>
+                            <button className="button button-primary"><Icon name="save" size={16} /> Salvar licença</button>
                             <span>
                                 Licença
                                 {selectedCompany.licenca_status === "ativa" ? " ativa" : " vencida"}

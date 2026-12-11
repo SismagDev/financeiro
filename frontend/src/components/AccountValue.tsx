@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { IconLabel } from "./Icon";
 import type { Row } from "../types";
 import { netAmount } from "../utils/accounts";
 
@@ -19,7 +20,7 @@ export function AccountValueInput({ account, label = "Valor original", onChange,
     const [kind, setKind] = useState<"desconto" | "acrescimo">("desconto");
     const net = netAmount({ valor: value, ...adjustments });
     if (liquidOnly) return <div className="account-value-editor liquid-value-editor">
-        <label className="form-field">Valor líquido
+        <label className="form-field"><IconLabel name="wallet">Valor líquido</IconLabel>
             <input type="number" min={Math.max(0, (Math.round((adjustments.acrescimo - adjustments.desconto) * 100) + 1) / 100)} step="0.01" required
                 data-dirty-field="valor_liquido" defaultValue={net.toFixed(2)} onChange={event => {
                     const next = event.target.value === "" ? "" : String(netAmount({ valor: event.target.value, desconto: adjustments.acrescimo, acrescimo: adjustments.desconto }));
@@ -31,7 +32,7 @@ export function AccountValueInput({ account, label = "Valor original", onChange,
         <input type="hidden" name="acrescimo" value={adjustments.acrescimo} />
     </div>;
     return <div className="account-value-editor full-field">
-        <label className="form-field">{label}
+        <label className="form-field"><IconLabel name="wallet">{label}</IconLabel>
             <input name="valor" type="number" step="0.01" min="0.01" required value={value} placeholder="0,00" onChange={event => { setValue(event.target.value); onChange?.({ valor: event.target.value, ...adjustments }); }} />
         </label>
         <input type="hidden" name="desconto" value={adjustments.desconto} />
@@ -39,7 +40,7 @@ export function AccountValueInput({ account, label = "Valor original", onChange,
         <details className="value-adjustments">
             <summary>Desconto ou acréscimo{adjustments.desconto > 0 || adjustments.acrescimo > 0 ? " · aplicado" : " · opcional"}</summary>
             <div className="adjustment-controls">
-                <label className="form-field">Ajuste
+                <label className="form-field"><IconLabel name="arrows">Ajuste</IconLabel>
                     <select value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
                         <option value="acrescimo">Acréscimo</option><option value="desconto">Desconto</option>
                     </select>

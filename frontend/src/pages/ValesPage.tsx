@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Combobox } from "../components/Combobox";
 import { CompanySelect } from "../components/CompanySelect";
 import { ContextHelp } from "../components/ContextHelp";
-import { Icon } from "../components/Icon";
+import { Icon, IconLabel } from "../components/Icon";
 import { Pagination } from "../components/Pagination";
 import { SearchInput } from "../components/SearchInput";
 import { useMessageBox } from "../hooks/useMessageBox";
@@ -206,21 +206,21 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
         </section>
         <dialog ref={editor} aria-labelledby={title} className="modal-card message-box"
             onCancel={event => { event.preventDefault(); void closeEditor(); }}>
-            <div className="modal-head"><h2 id={title}>{selected ? "Editar vale" : "Novo vale"}</h2>
+            <div className="modal-head"><h2 id={title}><IconLabel name="ticket" size={20}>{selected ? "Editar vale" : "Novo vale"}</IconLabel></h2>
                 <button type="button" className="icon-button" aria-label="Fechar cadastro" disabled={busy} onClick={() => void closeEditor()}><Icon name="close" /></button>
             </div>
             <form className="record-form" onSubmit={save}>
                 <div className="form-grid" key={editorVersion}>
                     <CompanySelect companies={companies} visible={companies.length > 1} form value={formCompany} disabled={busy || Boolean(selected)}
                         onChange={id => { setFormCompany(id); setEmployee(""); setPayment(""); }} />
-                    <label className="form-field full-field">Funcionário
+                    <label className="form-field full-field"><IconLabel name="badge">Funcionário</IconLabel>
                         <Combobox key={"employee:" + formCompany} label="Funcionário do vale" source="funcionariosAtivos" loadOptions={loadForm} required
                             value={employee} onChange={setEmployee} disabled={busy} options={selected ? optionsFor([selected], "funcionario_id", "funcionario_nome") : []} />
                     </label>
-                    <label className="form-field full-field">Descrição<input name="descricao" defaultValue={String(selected?.descricao || "")} maxLength={200} required /></label>
-                    <label className="form-field">Data<input name="data_vale" type="date" defaultValue={String(selected?.data_vale || localDateInputValue())} required /></label>
-                    <label className="form-field">Valor<input name="valor" type="number" step="0.01" min="0.01" max="9999999999.99" defaultValue={String(selected?.valor || "")} required /></label>
-                    <label className="form-field full-field">Forma de pagamento
+                    <label className="form-field full-field"><IconLabel name="document">Descrição</IconLabel><input name="descricao" defaultValue={String(selected?.descricao || "")} maxLength={200} required /></label>
+                    <label className="form-field"><IconLabel name="calendar">Data</IconLabel><input name="data_vale" type="date" defaultValue={String(selected?.data_vale || localDateInputValue())} required /></label>
+                    <label className="form-field"><IconLabel name="wallet">Valor</IconLabel><input name="valor" type="number" step="0.01" min="0.01" max="9999999999.99" defaultValue={String(selected?.valor || "")} required /></label>
+                    <label className="form-field full-field"><IconLabel name="card">Forma de pagamento</IconLabel>
                         <Combobox key={"payment:" + formCompany} label="Forma de pagamento do vale" source="formasAtivas" loadOptions={loadForm}
                             value={payment} onChange={setPayment} disabled={busy} options={selected ? optionsFor([selected], "forma_pagamento_id", "forma_pagamento") : []} />
                     </label>

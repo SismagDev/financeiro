@@ -4,8 +4,8 @@ export const resources: Resource[] = [
     {
         key: "funcionarios", title: "Funcionários", endpoint: "/funcionarios", singular: "funcionário", icon: "badge",
         fields: [
-            { name: "nome", label: "Nome", required: true, wide: true },
-            { name: "cpf", label: "CPF", maxLength: 14 },
+            { name: "nome", label: "Nome", icon: "badge", required: true, wide: true },
+            { name: "cpf", label: "CPF", icon: "document", maxLength: 14 },
             { name: "contato", label: "Contato", maxLength: 100 },
             { name: "ativo", label: "Funcionário ativo", type: "checkbox", wide: true },
         ],
@@ -13,7 +13,7 @@ export const resources: Resource[] = [
     },
     {
         key: "tiposCaixa", title: "Tipos de caixa diário", endpoint: "/tipos-caixa-diario", singular: "tipo de caixa diário", icon: "calendar",
-        fields: [{ name: "descricao", label: "Nome", required: true, wide: true }],
+        fields: [{ name: "descricao", label: "Nome", icon: "calendar", required: true, wide: true }],
         columns: [["descricao", "Tipo de caixa diário"]],
     },
     {
@@ -23,14 +23,15 @@ export const resources: Resource[] = [
         singular: "conta",
         icon: "arrows",
         fields: [
-            { name: "pessoa_id", label: "Cliente", type: "select", source: "pessoas", wide: true },
-            { name: "descricao", label: "Descrição", required: true, wide: true },
+            { name: "pessoa_id", label: "Cliente", icon: "users", type: "select", source: "pessoas", wide: true },
+            { name: "descricao", label: "Descrição", icon: "document", required: true, wide: true },
             { name: "num_doc", label: "Num DOC", maxLength: 100 },
-            { name: "plano_conta_id", label: "Plano de contas", type: "select", source: "planos", wide: true },
+            { name: "plano_conta_id", label: "Plano de contas", icon: "list", type: "select", source: "planos", wide: true },
             { name: "valor", label: "Valor", type: "number", required: true },
             {
                 name: "tipo",
                 label: "Tipo",
+                icon: "arrows",
                 type: "select",
                 required: true,
                 options: [
@@ -38,9 +39,9 @@ export const resources: Resource[] = [
                     ["receber", "A receber"],
                 ],
             },
-            { name: "data_vencimento", label: "Vencimento", type: "date", required: true },
-            { name: "competencia", label: "Competência", required: true },
-            { name: "banco_id", label: "Instituição", type: "select", source: "bancos" },
+            { name: "data_vencimento", label: "Vencimento", icon: "calendar", type: "date", required: true },
+            { name: "competencia", label: "Competência", icon: "calendar", required: true },
+            { name: "banco_id", label: "Instituição", icon: "bank", type: "select", source: "bancos" },
             { name: "parcelas", label: "Número de parcelas", type: "number", required: true, wide: true },
             { name: "observacoes", label: "Observações", type: "textarea", wide: true },
         ],
@@ -62,13 +63,13 @@ export const resources: Resource[] = [
         singular: "pessoa",
         icon: "users",
         fields: [
-            { name: "nome", label: "Nome / nome fantasia", required: true, wide: true },
+            { name: "nome", label: "Nome / nome fantasia", icon: "users", required: true, wide: true },
             { name: "razao_social", label: "Razão social", wide: true },
-            { name: "documento", label: "CPF ou CNPJ" },
+            { name: "documento", label: "CPF ou CNPJ", icon: "document" },
             { name: "celular", label: "Celular" },
             { name: "endereco", label: "Endereço", wide: true, maxLength: 500 },
-            { name: "responsavel_nome", label: "Nome do responsável" },
-            { name: "responsavel_cpf", label: "CPF do responsável", maxLength: 14 },
+            { name: "responsavel_nome", label: "Nome do responsável", icon: "users" },
+            { name: "responsavel_cpf", label: "CPF do responsável", icon: "document", maxLength: 14 },
             { name: "cliente", label: "É cliente", type: "checkbox" },
             { name: "fornecedor", label: "É fornecedor", type: "checkbox" },
             { name: "observacoes", label: "Observações", type: "textarea", wide: true },
@@ -93,7 +94,7 @@ export const resources: Resource[] = [
         singular: "forma de pagamento",
         icon: "card",
         fields: [
-            { name: "descricao", label: "Nome", required: true, wide: true },
+            { name: "descricao", label: "Nome", icon: "card", required: true, wide: true },
             {
                 name: "tipo",
                 label: "Tipo",
@@ -109,7 +110,7 @@ export const resources: Resource[] = [
                     ["transferencia", "Transferência"],
                 ],
             },
-            { name: "banco_id", label: "Instituição", type: "select", source: "bancos" },
+            { name: "banco_id", label: "Instituição", icon: "bank", type: "select", source: "bancos" },
         ],
         columns: [
             ["descricao", "Forma"],
@@ -125,7 +126,7 @@ export const resources: Resource[] = [
         singular: "banco",
         icon: "bank",
         fields: [
-            { name: "descricao", label: "Nome do banco", required: true, wide: true },
+            { name: "descricao", label: "Nome do banco", icon: "bank", required: true, wide: true },
             { name: "agencia", label: "Agência", maxLength: 100 },
             { name: "codigo_bancario", label: "Código bancário (opcional)", maxLength: 20 },
             { name: "conta", label: "Conta", maxLength: 100 },
@@ -144,7 +145,7 @@ export const resources: Resource[] = [
         singular: "plano de contas",
         icon: "list",
         fields: [{ name: "descricao", label: "Nome", required: true, wide: true },
-            { name: "tipo", label: "Classificação", type: "select", required: true, options: [["pagar", "Pagar"], ["receber", "Receber"], ["ambos", "Receber/Pagar"]] }],
+            { name: "tipo", label: "Classificação", icon: "arrows", type: "select", required: true, options: [["pagar", "Pagar"], ["receber", "Receber"], ["ambos", "Receber/Pagar"]] }],
         columns: [["descricao", "Plano de contas"], ["tipo", "Classificação"]],
     },
     {
@@ -156,6 +157,7 @@ export const resources: Resource[] = [
         fields: [
             {
                 name: "lancamento_id",
+                icon: "arrows",
                 label: "Conta",
                 type: "select",
                 source: "lancamentos",
@@ -169,8 +171,8 @@ export const resources: Resource[] = [
                 source: "formas",
                 required: true,
             },
-            { name: "valor", label: "Valor", type: "number", required: true },
-            { name: "data_movimentacao", label: "Data", type: "date" },
+            { name: "valor", label: "Valor", icon: "wallet", type: "number", required: true },
+            { name: "data_movimentacao", label: "Data", icon: "calendar", type: "date" },
         ],
         columns: [
             ["lancamento_id", "Conta"],
@@ -188,6 +190,7 @@ export const resources: Resource[] = [
         fields: [
             {
                 name: "lancamento_id",
+                icon: "arrows",
                 label: "Conta",
                 type: "select",
                 source: "lancamentos",
@@ -201,8 +204,8 @@ export const resources: Resource[] = [
                 source: "formas",
                 required: true,
             },
-            { name: "valor", label: "Valor", type: "number", required: true },
-            { name: "data_recebimento", label: "Data", type: "date" },
+            { name: "valor", label: "Valor", icon: "wallet", type: "number", required: true },
+            { name: "data_recebimento", label: "Data", icon: "calendar", type: "date" },
         ],
         columns: [
             ["lancamento_id", "Conta"],

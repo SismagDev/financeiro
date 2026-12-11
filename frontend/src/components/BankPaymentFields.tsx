@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { OptionLoader, Row } from "../types";
 import { Combobox } from "./Combobox";
+import { IconLabel } from "./Icon";
 import { bankAccountLabel } from '../utils/banks';
 
 export type BankPayment = { banco_id: string; forma_pagamento_id: string };
@@ -14,12 +15,12 @@ export function BankPaymentFields({ banks, paymentForms, loadOptions, initial, v
     const current = value ?? selection;
     function change(next: BankPayment) { setSelection(next); onChange?.(next); }
     return <>
-        <label className="form-field full-field">Banco
+        <label className="form-field full-field"><IconLabel name="bank">Banco</IconLabel>
             <Combobox name="banco_id" label="Banco" required={required} disabled={disabled} source="bancos" loadOptions={loadOptions}
                 value={current.banco_id} onChange={banco_id => change({ banco_id, forma_pagamento_id: "" })}
                 options={banks.map(row => [String(row.id), bankAccountLabel(row)])} />
         </label>
-        <label className="form-field full-field">Forma de pagamento
+        <label className="form-field full-field"><IconLabel name="card">Forma de pagamento</IconLabel>
             <Combobox key={current.banco_id} name="forma_pagamento_id" label="Forma de pagamento" required={required} disabled={disabled || !current.banco_id}
                 placeholder={current.banco_id ? "Selecione uma opção" : "Selecione o banco primeiro"}
                 source={current.banco_id ? `formasBanco:${current.banco_id}` : undefined} loadOptions={loadOptions}

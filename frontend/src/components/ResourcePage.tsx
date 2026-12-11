@@ -253,14 +253,16 @@ export function ResourcePage({
                     Há {meta.sem_vinculo} pessoa(s) antiga(s) sem vínculo. Com os dois filtros marcados, edite esses cadastros para indicar cliente ou fornecedor.
                 </p>}
                 {dateFilters && onDateFiltersChange && <SettlementFilters search={search} onSearch={onSearch}
-                    filters={dateFilters} onChange={filters => onDateFiltersChange({ ...dateFilters, ...filters })} paymentForms={paymentForms} loadOptions={loadOptions}>
-                    <button type="button" className="filter-button clear-settlement-search" onClick={() => onSearch("")}><Icon name="close" size={16} /> Limpar busca</button>
-                </SettlementFilters>}
+                    filters={dateFilters} onChange={filters => onDateFiltersChange({ ...dateFilters, ...filters })} paymentForms={paymentForms} loadOptions={loadOptions} />}
                 {dateFilters && onDateFiltersChange && <div className="filter-toggles settlement-type-filters">
                         <label className="paid-filter"><input type="checkbox" checked={dateFilters.mostrarRecebimentos}
                             onChange={event => onDateFiltersChange({ ...dateFilters, mostrarRecebimentos: event.target.checked })} /> Mostrar recebimentos</label>
                         <label className="paid-filter"><input type="checkbox" checked={dateFilters.mostrarPagamentos}
                             onChange={event => onDateFiltersChange({ ...dateFilters, mostrarPagamentos: event.target.checked })} /> Mostrar pagamentos</label>
+                        <button type="button" className="filter-button reset-settlement-filters" onClick={() => {
+                            onSearch("");
+                            onDateFiltersChange({ dataInicial: "", dataFinal: "", formaPagamento: "", mostrarRecebimentos: true, mostrarPagamentos: true });
+                        }}><Icon name="filterClear" size={16} /> Limpar filtros</button>
                 </div>}
                 {showSettlement && lancamentoFilters && onLancamentoFiltersChange && (
                     <div className="launch-filters">

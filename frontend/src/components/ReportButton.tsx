@@ -4,16 +4,23 @@ import { buildReport, downloadReport, formatReportCell, printReport, reportMoney
 import { Icon } from "./Icon";
 import "./ReportButton.css";
 
-type Result = { data: Row[]; saldo_inicial?: number; saldo_anterior?: number; saldo_atual?: number };
+type Result = {
+    data: Row[];
+    meta: { total: number; limite_relatorio: number };
+    saldo_inicial?: number;
+    saldo_anterior?: number;
+    saldo_atual?: number;
+};
 type Props = {
     kind: ReportKind;
     path: string;
     companies: Company[];
     initial?: number;
+    disabled?: boolean;
     request: (path: string, options: RequestInit, company: string) => Promise<Result>;
 };
 
-export function ReportButton({ kind, path, companies, initial = 0, request }: Props) {
+export function ReportButton({ kind, path, companies, initial = 0, disabled, request }: Props) {
     const titleId = useId();
     const dialog = useRef<HTMLDialogElement>(null);
     const controller = useRef<AbortController | null>(null);
@@ -34,13 +41,18 @@ export function ReportButton({ kind, path, companies, initial = 0, request }: Pr
         params.delete("pagina");
         params.delete("tamanho");
         params.delete("ultima_pagina");
+        params.set("relatorio", "true");
         if (kind === "caixa") params.set("saldo_inicial", String(initial));
         setError("");
         setResult(null);
         setLoading(true);
         try {
             const response = await request(endpoint + "?" + params, { signal: active.signal }, companies[0].id);
-            if (!active.signal.aborted) setResult(response);
+            if (active.signal.aborted) return;
+            const { total, limite_relatorio: limit } = response.meta;
+            if (total > limit) {
+                setError(`${total.toLocaleString("pt-BR")} registros encontrados. O limite por relatório é de ${limit.toLocaleString("pt-BR")} registros. Reduza o período ou refine os filtros e tente novamente.`);
+            } else setResult(response);
         } catch (failure) {
             if (!active.signal.aborted) setError(failure instanceof Error ? failure.message : "Não foi possível carregar o relatório.");
         } finally {
@@ -58,7 +70,7 @@ export function ReportButton({ kind, path, companies, initial = 0, request }: Pr
     }
 
     return <>
-        <button type="button" className="button button-secondary" disabled={!companies.length} onClick={() => void open()}>
+        <button type="button" className="button button-secondary" disabled={disabled || !companies.length} onClick={() => void open()}>
             <Icon name="document" size={18} /> Relatório
         </button>
         <dialog className="modal-card report-dialog" ref={dialog} aria-labelledby={titleId} onClose={() => controller.current?.abort()}>

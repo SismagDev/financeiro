@@ -4,7 +4,9 @@ import { historicalRecordId } from "../utils/access-import";
 import { alphabeticalOrder } from "../utils/alphabetical-order";
 
 const bool = z.enum(["true", "false"]).transform(value => value === "true").optional();
+const REPORT_ROW_LIMIT = 1000;
 export const listShape = {
+    relatorio: z.literal("true").optional(),
     ultima_pagina: z.literal("true").optional(),
     ano: z.coerce.number().int().min(1).max(9998).optional(),
     tipo_conta: z.enum(["receber", "pagar"]).optional(),
@@ -179,7 +181,10 @@ export async function listRecords(config: Config, query: ListQuery, ids: string[
     const { source, where, values, order, launches, cash } = built;
     const size = query.tamanho ?? 50;
     const paginated = query.pagina !== undefined || query.tamanho !== undefined || (cash && query.ultima_pagina !== undefined);
-    const limit = paginated ? `LIMIT ${size} OFFSET ((SELECT pagina FROM meta) - 1) * ${size}` : "";
+    // O LIMIT é decidido pelo total filtrado da mesma consulta, antes de ler ou ordenar as linhas do relatório.
+    const limit = query.relatorio ? `LIMIT (SELECT CASE WHEN total <= ${REPORT_ROW_LIMIT} THEN ${REPORT_ROW_LIMIT} ELSE 0 END FROM totals)`
+        : paginated ? `LIMIT ${size} OFFSET ((SELECT pagina FROM meta) - 1) * ${size}` : "";
+    const reportMeta = query.relatorio ? `, ${REPORT_ROW_LIMIT} AS limite_relatorio` : "";
     const summary = launches && !query.opcoes ? `, COALESCE(SUM(saldo) FILTER (WHERE tipo = 'pagar' AND status NOT IN ('pago','cancelado')),0) AS pagar,
         COALESCE(SUM(saldo) FILTER (WHERE tipo = 'receber' AND status NOT IN ('pago','cancelado')),0) AS receber,
         COALESCE(SUM(total_baixado_liquido) FILTER (WHERE tipo = 'pagar' AND status <> 'cancelado'),0) AS pago,
@@ -213,7 +218,7 @@ export async function listRecords(config: Config, query: ListQuery, ids: string[
         SELECT base.*, (SELECT e.identificador FROM empresas e WHERE e.id = base.empresa_id) AS empresa_identificador FROM base WHERE ${where}
     ), totals AS (SELECT COUNT(*)::int AS total${summary}${cashSummary} FROM filtered),
     meta AS (SELECT *, ${cash && query.ultima_pagina ? "GREATEST(1, CEIL(total::numeric / " + size + ")::int)" : `LEAST(${query.pagina ?? 1}, GREATEST(1, CEIL(total::numeric / ${size})::int))`} AS pagina,
-        GREATEST(1, CEIL(total::numeric / ${size})::int) AS paginas FROM totals),
+        GREATEST(1, CEIL(total::numeric / ${size})::int) AS paginas${reportMeta} FROM totals),
     ${balanceSort ? "ledger AS (SELECT *" + ledgerColumns + " FROM filtered)," : ""}
     page AS (SELECT *${cashColumns} FROM ${balanceSort ? "ledger" : "filtered"} ORDER BY ${order} ${limit})
     SELECT COALESCE((SELECT json_agg(${pageJson}) FROM page), '[]'::json) AS data, row_to_json(meta) AS meta FROM meta`, values);

@@ -1,7 +1,7 @@
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Combobox } from "./Combobox";
 import { DailyCashForm, type DailyCashValues } from "./DailyCashForm";
-import { Icon } from "./Icon";
+import { Icon, IconLabel } from "./Icon";
 import type { Company, OptionLoader, Row } from "../types";
 import "./DailyCashImport.css";
 
@@ -38,7 +38,7 @@ export function DailyCashImport(props: Props) {
     }
     return <>
         {!stages.length && <div className="record-form"><div className="form-grid">
-            <label className="form-field">Arquivo TXT<input type="file" accept=".txt,text/plain" disabled={props.busy} onChange={event => {
+            <label className="form-field"><IconLabel name="document">Arquivo TXT</IconLabel><input type="file" accept=".txt,text/plain" disabled={props.busy} onChange={event => {
                 const selected = event.target.files?.[0]; if (!selected) return;
                 void run(async () => {
                     if (selected.size > 8_000_000) throw new Error("O TXT deve ter até 8 MB");
@@ -47,7 +47,7 @@ export function DailyCashImport(props: Props) {
                     setFile(text); setFilename(selected.name);
                 });
             }} /></label>
-            <label className="form-field">Data inicial<input type="date" required value={start} disabled={props.busy} onChange={event => setStart(event.target.value)} /></label>
+            <label className="form-field"><IconLabel name="calendar">Data inicial</IconLabel><input type="date" required value={start} disabled={props.busy} onChange={event => setStart(event.target.value)} /></label>
         </div><button type="button" className="button button-secondary" disabled={props.busy || !file || !start} onClick={() => void run(async () => {
             const analyze = (sistema?: string) => props.request<Analysis>("/importacao/caixa-diario", { method: "POST", body: JSON.stringify({ acao: "analisar", arquivo: file, data_inicial: start, sistema }) }, props.companyId);
             const discovery = await analyze();

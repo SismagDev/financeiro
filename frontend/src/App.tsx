@@ -11,7 +11,7 @@ import { netAmount, remainingAmount, settlementPrincipal } from "./utils/account
 import { accountFormSnapshot, cloneAccountValues } from "./utils/account-form";
 import { bankAccountLabel } from './utils/banks';
 import { useModalScrollLock } from "./hooks/useModalScrollLock";
-import { Icon } from "./components/Icon";
+import { Icon, IconLabel } from "./components/Icon";
 import { baixasResource, pageFromPath, pagePaths, resources } from "./data/resources";
 import type { Company, ListMeta, OptionLoader, Row, User } from "./types";
 import "./App.css";
@@ -255,8 +255,13 @@ function App({ logout }: { logout: () => void }) {
         return data;
     }, [lookups, selectedCompanyIds, formCompanyId, selectedRow]);
     const [search, setSearch] = useState("");
+    const currentMonth = new Date();
+    const initialPeriod = {
+        dataInicial: localDateInputValue(new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1)),
+        dataFinal: localDateInputValue(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0)),
+    };
     const [settlementFilters, setSettlementFilters] = useState({
-        dataInicial: "", dataFinal: "", formaPagamento: "", mostrarRecebimentos: true, mostrarPagamentos: true,
+        ...initialPeriod, formaPagamento: "", mostrarRecebimentos: true, mostrarPagamentos: true,
     });
     const [personFilters, setPersonFilters] = useState({ mostrarClientes: true, mostrarFornecedores: true });
     const [settlementOverlay, setSettlementOverlay] = useState(false);
@@ -267,7 +272,6 @@ function App({ logout }: { logout: () => void }) {
         try { localStorage.setItem("fluxo-zoom", String(zoom)); } catch { /* Mantém o zoom da sessão sem armazenamento. */ }
         return () => { document.documentElement.style.removeProperty("--app-zoom"); };
     }, [zoom]);
-    const currentMonth = new Date();
     const [lancamentoFilters, setLancamentoFilters] = useState<{
         formaPagamento: string;
         mostrarEmAberto: boolean;
@@ -276,14 +280,9 @@ function App({ logout }: { logout: () => void }) {
         mostrarPagos: boolean;
         tipo: "todos" | "pagar" | "receber";
     }>(() => ({
+        ...initialPeriod,
         formaPagamento: "",
         mostrarEmAberto: true,
-        dataInicial: new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1)
-            .toISOString()
-            .slice(0, 10),
-        dataFinal: new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0)
-            .toISOString()
-            .slice(0, 10),
         mostrarPagos: false,
         tipo: "todos",
     }));
@@ -390,7 +389,11 @@ function App({ logout }: { logout: () => void }) {
     }, [loadCompanies]);
 
     const resource = page === "baixas" ? baixasResource : resources.find(item => item.key === page);
+    const modalIcon = modal === "settle" || modal === "details" ? baixasResource.icon
+        : modal === "daily-cash" ? "wallet" : modal === "cash-import" ? "document"
+        : modal === "company-edit" ? "edit" : modal === "company" ? "plus" : resource?.icon;
     const dateFilters = page === "baixas" ? settlementFilters : undefined;
+    const invalidSettlementPeriod = Boolean(dateFilters?.dataInicial && dateFilters.dataFinal && dateFilters.dataInicial > dateFilters.dataFinal);
     const sort = sorting.page === page ? sorting : { key: page === "lancamentos" ? "data_vencimento" : page === "baixas" ? "data_baixa" : page === "caixa" ? "data_baixa" : "created_at", direction: page === "lancamentos" || page === "caixa" ? "asc" as const : "desc" as const };
     const filterKey = JSON.stringify([page, scopeKey, search, page === "lancamentos" ? lancamentoFilters : null, dateFilters, page === "pessoas" ? personFilters : null, page === "caixa" ? cashFilters : null, sort.key, sort.direction, page === "dashboard" ? dashboardYear : null]);
     const requestedPage = pagination.key === filterKey ? pagination.page : 1;
@@ -410,10 +413,8 @@ function App({ logout }: { logout: () => void }) {
             params.set("mostrar_recebimentos", String(settlementFilters.mostrarRecebimentos));
             params.set("mostrar_pagamentos", String(settlementFilters.mostrarPagamentos));
             if (settlementFilters.formaPagamento) params.set("forma_pagamento_id", settlementFilters.formaPagamento);
-            if (!(settlementFilters.dataInicial && settlementFilters.dataFinal && settlementFilters.dataInicial > settlementFilters.dataFinal)) {
-                if (settlementFilters.dataInicial) params.set("data_inicial", settlementFilters.dataInicial);
-                if (settlementFilters.dataFinal) params.set("data_final", settlementFilters.dataFinal);
-            }
+            if (settlementFilters.dataInicial) params.set("data_inicial", settlementFilters.dataInicial);
+            if (settlementFilters.dataFinal) params.set("data_final", settlementFilters.dataFinal);
         }
         if (page === "caixa") {
             if (pagination.key !== filterKey) params.set("ultima_pagina", "true");
@@ -923,7 +924,7 @@ function App({ logout }: { logout: () => void }) {
     const totalPaid = summary?.scope === dashboardScopeKey ? Number(summary.totalPaid) : 0;
     const scopeCompanies = selectedCompanies.filter(item => scopeIds.includes(item.id));
     const reportAction = page === "lancamentos" || page === "baixas" || page === "caixa"
-        ? <ReportButton key={filterKey} kind={page} path={pageQuery} companies={scopeCompanies} initial={cashInitial} request={api} />
+        ? <ReportButton key={filterKey} kind={page} path={pageQuery} companies={scopeCompanies} initial={cashInitial} disabled={invalidSettlementPeriod} request={api} />
         : undefined;
 
     function displayValue(key: string, value: Row[string]) {
@@ -1295,7 +1296,7 @@ function App({ logout }: { logout: () => void }) {
                                                 ? "EDITAR REGISTRO"
                                                 : modal === "create" && resource?.key === "lancamentos" && selectedRow ? "CLONAR CONTA" : "NOVO CADASTRO"}
                                     </span>
-                                    <h2>
+                                    <h2><IconLabel name={modalIcon} size={20}>
                                         {modal === "cash-import" ? "Importar caixa diário" : modal === "daily-cash" ? "Caixa Diário" : modal === "company"
                                             ? "Cadastre sua empresa"
                                             : modal === "company-edit"
@@ -1310,7 +1311,7 @@ function App({ logout }: { logout: () => void }) {
                                                 ? `Editar ${resource?.singular}${resource?.key === "lancamentos" && currentAccount?.numero ? " nº " + currentAccount.numero : ""}`
                                                 : resource?.key === "lancamentos" ? `Nova Conta${createAccountType === "receber" ? " a Receber" : createAccountType === "pagar" ? " a Pagar" : ""}`
                                                 : `${resource?.key === "baixas" || resource?.key === "pessoas" ? "Nova" : "Novo"} ${resource?.singular}`}
-                                    </h2>
+                                    </IconLabel></h2>
                                 </div>
                                 {(modal === "daily-cash" || modal === "create" && resource?.key === "lancamentos") && <CompanySelect companies={selectedCompanies} visible={companies.length > 1}
                                     value={formCompanyId} onChange={changeFormCompany} disabled={busy} form />}
@@ -1340,13 +1341,13 @@ function App({ logout }: { logout: () => void }) {
                                             defaultValue={settingsCompany.nome}
                                             autoFocus
                                         />
-                                    </label>{user?.role === "admin" && <label className="form-field full-field">CPF/CNPJ <span className="optional-label">Opcional</span><input name="cnpj" inputMode="numeric" maxLength={14} placeholder="Somente números" pattern="[0-9]{11}([0-9]{3})?" defaultValue={settingsCompany.cnpj || ""} /></label>}
+                                    </label>{user?.role === "admin" && <label className="form-field full-field"><IconLabel name="document">CPF/CNPJ</IconLabel> <span className="optional-label">Opcional</span><input name="cnpj" inputMode="numeric" maxLength={14} placeholder="Somente números" pattern="[0-9]{11}([0-9]{3})?" defaultValue={settingsCompany.cnpj || ""} /></label>}
                                     <label className="form-field full-field">
-                                        Início da contabilização do caixa <span className="optional-label">Opcional</span>
+                                        <IconLabel name="calendar">Início da contabilização do caixa</IconLabel> <span className="optional-label">Opcional</span>
                                         <input name="caixa_data_inicio" type="date" defaultValue={settingsCompany.caixa_data_inicio || ""} />
                                         <small>O caixa considera somente baixas nesta data ou posteriores. Em branco, considera todo o histórico.</small>
                                     </label>
-                                    <label className="form-field full-field">Valor inicial no cadastro de contas
+                                    <label className="form-field full-field"><IconLabel name="wallet">Valor inicial no cadastro de contas</IconLabel>
                                         <select name="contas_modo_valor" defaultValue={settingsCompany.contas_modo_valor || "total"}>
                                             <option value="total">Valor total da operação</option><option value="parcela">Valor de cada parcela</option>
                                         </select>
@@ -1437,7 +1438,7 @@ function App({ logout }: { logout: () => void }) {
                     if (event.target === event.currentTarget && !busy) setSettlementOverlay(false);
                 }} onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented && !busy && !document.querySelector("dialog[open]")) { event.preventDefault(); setSettlementOverlay(false); } }}>
                     <section className="modal-card settlement-modal" role="dialog" aria-modal="true" aria-label="Registrar baixa">
-                        <div className="modal-head"><h2>{currentAccount.tipo === "receber" ? "Registrar recebimento" : "Registrar pagamento"}</h2>
+                        <div className="modal-head"><h2><IconLabel name={baixasResource.icon} size={20}>{currentAccount.tipo === "receber" ? "Registrar recebimento" : "Registrar pagamento"}</IconLabel></h2>
                             <button type="button" className="icon-button" aria-label="Fechar baixa" autoFocus disabled={busy} onClick={() => setSettlementOverlay(false)}><Icon name="close" /></button>
                         </div>
                         <SettlementForm banks={formLookups.bancos || []} loadOptions={loadFormOptions} account={currentAccount} paymentForms={formLookups.formas || []} remaining={remainingAmount(modal === "edit" && editAccount ? editAccount : currentAccount, dashboardData)}

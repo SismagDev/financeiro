@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { BankPaymentFields } from "./BankPaymentFields";
-import { Icon } from "./Icon";
+import { Icon, IconLabel } from "./Icon";
 import type { OptionLoader, Row } from "../types";
 import { liquidSettlementValue } from "../utils/accounts";
 
@@ -27,18 +27,18 @@ export function SettlementForm({ account, banks, paymentForms, remaining, busy, 
         </div>
         <div className="form-grid">
             <BankPaymentFields banks={banks} paymentForms={paymentForms} loadOptions={loadOptions} disabled={busy} />
-            <label className="form-field">Valor do saldo a baixar
+            <label className="form-field"><IconLabel name="wallet">Valor do saldo a baixar</IconLabel>
                 <input type="number" min="0.01" step="0.01" required value={base} onChange={event => setBase(event.target.value)} />
             </label>
-            <label className="form-field">Data
+            <label className="form-field"><IconLabel name="calendar">Data</IconLabel>
                 <input name="data" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
             </label>
-            <label className="form-field">Modificador
+            <label className="form-field"><IconLabel name="arrows">Modificador</IconLabel>
                 <select aria-label="Modificador" value={modifier} onChange={event => { setModifier(event.target.value); setModifierValue("0"); }}>
                     <option value="acrescimo">Acréscimo</option><option value="desconto">Desconto</option><option value="none">Sem ajuste</option>
                 </select>
             </label>
-            <label className="form-field">Valor do modificador
+            <label className="form-field"><IconLabel name="wallet">Valor do modificador</IconLabel>
                 <input type="number" min="0" max={modifier === "desconto" ? principal : undefined} step="0.01" required disabled={modifier === "none"} value={modifierValue} onChange={event => setModifierValue(event.target.value)} />
             </label>
         </div>

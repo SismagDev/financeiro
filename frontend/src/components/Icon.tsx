@@ -43,3 +43,7 @@ const paths: Record<string, ReactNode> = {
 export function Icon({ name, size = 19 }: { name: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.grid}</svg>
 }
+
+export function IconLabel({ name, size = 14, children }: { name?: string; size?: number; children: ReactNode }) {
+  return name ? <span className="icon-label"><Icon name={name} size={size} />{children}</span> : children
+}

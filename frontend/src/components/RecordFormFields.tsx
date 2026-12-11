@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { installmentPreview, matchesAccount } from "../utils/accounts";
 import { Combobox } from "./Combobox";
 import { ContextHelp } from "./ContextHelp";
-import { Icon } from "./Icon";
+import { Icon, IconLabel } from "./Icon";
 import { ClientSearch } from "./ClientSearch";
 import { competenceLabel, dateInputValue, localDateInputValue } from "../utils/dates";
 import type { Field, OptionLoader, Row } from "../types";
@@ -91,7 +91,8 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
             if (launch && field.name === "pessoa_id") return <ClientSearch key={field.name + companyId} selectedRow={dependentRow} rows={lookups.pessoas || []} onCreate={onCreatePerson} modalCreate={isLancamento} loadOptions={loadOptions} />;
         if (isLancamento && field.name === "valor") return null;
         if (launch && field.name === "valor") return <AccountValueInput key={field.name} account={selectedRow} liquidOnly onChange={onValueChange} />;
-        const formField = <label key={field.name} className={`form-field ${field.wide || (isLancamento && field.name === "tipo") ? "full-field" : ""}`}>{field.name === "valor" && isLancamento ? mode === "total" ? "Valor total da operação" : "Valor de cada parcela" : field.label}
+        const formField = <label key={field.name} className={`form-field ${field.wide || (isLancamento && field.name === "tipo") ? "full-field" : ""}`}>
+            <IconLabel name={field.icon}>{field.name === "valor" && isLancamento ? mode === "total" ? "Valor total da operação" : "Valor de cada parcela" : field.label}</IconLabel>
             {isLancamento && field.name === "tipo" ? <Combobox name="tipo" label="Tipo" required options={field.options || []} value={accountType} onChange={type => {
                 setAccountType(type);
                 const selected = (lookups.planos || []).find(row => row.id === plan.id && row.empresa_id === companyId);
@@ -142,7 +143,7 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
                 <strong>Valor total</strong> divide o valor entre as parcelas. <strong>Valor por parcela</strong> repete o valor em cada uma.
             </ContextHelp>
             <div className="installment-amount-fields">
-            <label className={`form-field ${mode === "total" ? "operation-value-field" : ""}`}>{mode === "total" ? "Valor total" : "Valor por parcela"}
+            <label className={`form-field ${mode === "total" ? "operation-value-field" : ""}`}><IconLabel name="wallet">{mode === "total" ? "Valor total" : "Valor por parcela"}</IconLabel>
                 <input name="valor" type="number" min="0.01" step="0.01" required value={mode === "total" && hasEdits ? total.toFixed(2) : String(amounts.valor)} placeholder="0,00" onChange={event => { const value = event.target.value; void changeGeneration(() => setAmounts({ valor: value })); }} />
             </label>
             <label className="form-field">Número de parcelas

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { BankPaymentFields, type BankPayment } from "./BankPaymentFields";
 import { Combobox } from "./Combobox";
 import { ContextHelp } from "./ContextHelp";
-import { Icon } from "./Icon";
+import { Icon, IconLabel } from "./Icon";
 import { localDateInputValue } from "../utils/dates";
 import type { OptionLoader, Row } from "../types";
 
@@ -49,10 +49,10 @@ export function DailyCashForm({ lookups, loadOptions, busy, onSave, onCancel, in
     return <form className="record-form daily-cash-form" onSubmit={submit}>
         <div className="account-create-layout">
             <div className="account-create-main"><div className="form-grid">
-                <label className="form-field full-field">Data<input type="date" required value={date} disabled={busy || lockedIdentity} onChange={event => setDate(event.target.value)} /></label>
-                <label className="form-field full-field">Tipo de Caixa<Combobox label="Tipo de Caixa" required source="tiposCaixa" loadOptions={loadOptions} value={type} disabled={busy || lockedIdentity} onChange={setType}
+                <label className="form-field full-field"><IconLabel name="calendar">Data</IconLabel><input type="date" required value={date} disabled={busy || lockedIdentity} onChange={event => setDate(event.target.value)} /></label>
+                <label className="form-field full-field"><IconLabel name="calendar">Tipo de Caixa</IconLabel><Combobox label="Tipo de Caixa" required source="tiposCaixa" loadOptions={loadOptions} value={type} disabled={busy || lockedIdentity} onChange={setType}
                     options={(lookups.tiposCaixa || []).map(row => [String(row.id), String(row.descricao)])} /></label>
-                <label className="form-field full-field">Valor Total<input type="number" min="0.01" step="0.01" required value={total} disabled={busy} onChange={event => setTotal(event.target.value)} /></label>
+                <label className="form-field full-field"><IconLabel name="wallet">Valor Total</IconLabel><input type="number" min="0.01" step="0.01" required value={total} disabled={busy} onChange={event => setTotal(event.target.value)} /></label>
                 <label className="form-field full-field"><span>Observações <small className="optional-label">Opcional</small></span><textarea rows={4} maxLength={5000} value={notes} disabled={busy} onChange={event => setNotes(event.target.value)} /></label>
             </div></div>
             <aside className="account-installment-panel daily-cash-settlements" aria-label="Baixas">
@@ -63,7 +63,7 @@ export function DailyCashForm({ lookups, loadOptions, busy, onSave, onCancel, in
                     <BankPaymentFields banks={lookups.bancos || []} paymentForms={lookups.formas || []} loadOptions={loadOptions} value={payment} onChange={setPayment} required={false} disabled={busy} />
                 </div>
                 <div className="daily-cash-value-row">
-                    <label className="form-field">Valor da baixa<input type="number" min="0.01" step="0.01" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></label>
+                    <label className="form-field"><IconLabel name="wallet">Valor da baixa</IconLabel><input type="number" min="0.01" step="0.01" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></label>
                     <button type="button" className="button button-secondary daily-cash-add" disabled={busy || remaining <= 0} onClick={addSettlement}><Icon name="plus" size={16} /> Adicionar baixa</button>
                 </div>
                 <ul className="daily-cash-entries">{visibleSettlements.map(row => <li key={row.id}>

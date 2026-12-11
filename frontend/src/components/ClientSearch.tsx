@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Combobox } from "./Combobox";
-import { Icon } from "./Icon";
+import { Icon, IconLabel } from "./Icon";
 import { RecordFormFields } from "./RecordFormFields";
 import { resources } from "../data/resources";
 import type { OptionLoader, Row } from "../types";
@@ -17,7 +17,8 @@ export function ClientSearch({ rows, selectedRow, onCreate, loadOptions, modalCr
     const dialog = useRef<HTMLDialogElement>(null);
     const saving = useRef(false);
     useEffect(() => { if (creating && modalCreate && !dialog.current?.open) dialog.current?.showModal(); }, [creating, modalCreate]);
-    const fields = resources.find(resource => resource.key === "pessoas")!.fields;
+    const peopleResource = resources.find(resource => resource.key === "pessoas")!;
+    const fields = peopleResource.fields;
     function choose(row: Row) { setSelected(String(row.id)); setSearch(String(row.nome)); }
     async function save(fieldset: HTMLFieldSetElement) {
         if (saving.current) return;
@@ -32,7 +33,7 @@ export function ClientSearch({ rows, selectedRow, onCreate, loadOptions, modalCr
         catch (error) { setError(error instanceof Error ? error.message : "Não foi possível cadastrar o cliente."); }
         finally { saving.current = false; setBusy(false); }
     }
-    const editor = <fieldset className="inline-client"><legend>Adicionar cliente</legend>
+    const editor = <fieldset className="inline-client"><legend><IconLabel name={peopleResource.icon} size={18}>Adicionar cliente</IconLabel></legend>
         <RecordFormFields fields={fields.map(field => field.name === "observacoes" ? { ...field, name: "pessoa_observacoes" } : field)} selectedRow={{ nome: search, cliente: true }} lookups={{}} editing={false} />
         {error && <div className="inline-error" role="alert">{error}</div>}
         <div className="modal-actions">
@@ -41,7 +42,7 @@ export function ClientSearch({ rows, selectedRow, onCreate, loadOptions, modalCr
         </div>
     </fieldset>;
     return <div className="form-field full-field client-search">
-        <label>Cliente
+        <label><IconLabel name={peopleResource.icon}>Cliente</IconLabel>
             <Combobox name="pessoa_id" label="Cliente" value={selected} onChange={setSelected}
                 source="pessoas" loadOptions={loadOptions}
                 options={rows.map(row => [String(row.id), String(row.nome)])}

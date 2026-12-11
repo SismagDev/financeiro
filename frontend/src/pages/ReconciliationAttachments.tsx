@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
-import { Icon } from '../components/Icon';
+import { Icon, IconLabel } from '../components/Icon';
 import { ReconciliationHelp } from './ReconciliationHelp';
 import { bankLabel, date, type Dados, type Attachment, type Mapping, type Preview, type Request } from './conciliacao-types';
 
@@ -31,8 +31,8 @@ export function ReconciliationAttachments({dados,request,attachments,onChanged,o
         <fieldset disabled={busy||done} className="recon-fieldset"><div className="form-grid">
             <label className="form-field">Categoria<select value={category} onChange={e=>{setCategory(e.target.value);setFormat(e.target.value==='banco'?'ofx':'csv');invalidate();}}><option value="banco">Extratos bancários</option><option value="cartao">Relatórios de adquirentes</option></select></label>
             <label className="form-field">Formato<select value={format} onChange={e=>{setFormat(e.target.value);invalidate();}}>{category==='banco'?<option value="ofx">OFX (SGML ou XML)</option>:<option value="rede">Rede — layout de vendas descrito</option>}<option value="csv">CSV com mapeamento</option></select></label>
-            {category==='banco'?<label className="form-field full-field">Conta bancária<Combobox label="Conta do extrato" required value={bank} onChange={v=>{setBank(v);invalidate();}} options={dados.bancos.filter(b=>b.agencia&&b.conta).map(b=>[b.id,bankLabel(b)])}/></label>:<label className="form-field full-field">Adquirente<Combobox label="Adquirente do relatório" required value={acquirer} onChange={v=>{setAcquirer(v);invalidate();}} options={dados.adquirentes.map(a=>[a.id,a.nome])}/></label>}
-            <label className="form-field full-field">Arquivo (até 5 MB)<input type="file" accept={format==='ofx'?'.ofx':'.csv'} required onChange={e=>{
+            {category==='banco'?<label className="form-field full-field"><IconLabel name="bank">Conta bancária</IconLabel><Combobox label="Conta do extrato" required value={bank} onChange={v=>{setBank(v);invalidate();}} options={dados.bancos.filter(b=>b.agencia&&b.conta).map(b=>[b.id,bankLabel(b)])}/></label>:<label className="form-field full-field"><IconLabel name="card">Adquirente</IconLabel><Combobox label="Adquirente do relatório" required value={acquirer} onChange={v=>{setAcquirer(v);invalidate();}} options={dados.adquirentes.map(a=>[a.id,a.nome])}/></label>}
+            <label className="form-field full-field"><IconLabel name="document">Arquivo (até 5 MB)</IconLabel><input type="file" accept={format==='ofx'?'.ofx':'.csv'} required onChange={e=>{
                 invalidate();setFile(null);setResolutions({});const f=e.target.files?.[0];if(!f)return;
                 if(f.size>5*1024*1024){setError('O arquivo deve ter até 5 MB');return;}
                 const reader=new FileReader();reader.onload=()=>setFile({nome:f.name,arquivo:String(reader.result).split(',')[1]});reader.onerror=()=>setError('Falha ao ler arquivo');reader.readAsDataURL(f);

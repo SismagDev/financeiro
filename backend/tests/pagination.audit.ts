@@ -121,6 +121,32 @@ async function run() {
         assert.equal((await request(`/movimentacoes?${scope}&unificadas=true&mostrar_pagamentos=false`)).meta.total, 1);
         assert.equal((await request(`/movimentacoes?${scope}&lancamento_id=${account}`)).meta.total, 70);
         check("baixas unificadas e detalhes por conta com filtros no SQL");
+        await client.query("SAVEPOINT report_test");
+        await client.query(`INSERT INTO recebimentos (empresa_id,lancamento_id,forma_pagamento_id,valor,data_recebimento)
+            SELECT $1,$2,$3,1,CASE WHEN n <= 929 THEN '2026-11-01'::date ELSE '2026-11-02'::date END
+            FROM generate_series(1, 10033) n`, [ids[0], receiving, form]);
+        for (const endpoint of ["/movimentacoes?unificadas=true", "/caixa?saldo_inicial=100"]) {
+            const blocked = await request(`${endpoint}&${scope}&relatorio=true`);
+            assert.equal(blocked.meta.total, 10104);
+            assert.equal(blocked.meta.limite_relatorio, 1000);
+            assert.deepEqual(blocked.data, []);
+        }
+        const reportPeriod = "unificadas=true&data_inicial=2026-10-01&data_final=2026-10-31";
+        const pageOne = await request(`/movimentacoes?${scope}&${reportPeriod}`);
+        const pageTwo = await request(`/movimentacoes?${scope.replace("pagina=1", "pagina=2")}&${reportPeriod}`);
+        const settlementReport = await request(`/movimentacoes?${scope}&${reportPeriod}&relatorio=true`);
+        assert.equal(settlementReport.meta.total, 71);
+        assert.deepEqual(settlementReport.data, [...pageOne.data, ...pageTwo.data]);
+        const atLimit = await request(`/movimentacoes?${scope}&unificadas=true&data_final=2026-11-01&relatorio=true`);
+        assert.equal(atLimit.meta.total, 1000);
+        assert.equal(atLimit.data.length, 1000);
+        const accountReport = await request(`/lancamentos?${scope}&relatorio=true`);
+        assert.equal(accountReport.data.length, 140);
+        const cashReport = await request(`/caixa?${scope}&data_inicial=2026-10-01&data_final=2026-10-31&saldo_inicial=100&relatorio=true`);
+        assert.equal(cashReport.data.length, 71);
+        assert.equal(cashReport.saldo_atual, 55);
+        await client.query("ROLLBACK TO SAVEPOINT report_test");
+        check("relatórios: 10.104 registros bloqueados sem linhas, limite inclusivo e exportação completa no período");
         const cashPage = await request(`/caixa?${scope}&saldo_inicial=100`);
         const cashNext = await request(`/caixa?${scope.replace("pagina=1", "pagina=2")}&saldo_inicial=100`);
         assert.equal(cashPage.meta.total, 71); assert.equal(cashPage.saldo_atual, 55);

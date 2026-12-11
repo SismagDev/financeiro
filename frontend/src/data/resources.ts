@@ -1,3 +1,4 @@
+import { paymentTypes } from "../utils/payment-types";
 import type { Resource } from "../types";
 
 export const resources: Resource[] = [
@@ -94,28 +95,20 @@ export const resources: Resource[] = [
         singular: "forma de pagamento",
         icon: "card",
         fields: [
-            { name: "descricao", label: "Nome", icon: "card", required: true, wide: true },
             {
                 name: "tipo",
                 label: "Tipo",
                 type: "select",
                 required: true,
-                options: [
-                    ["boleto", "Boleto"],
-                    ["credito", "Cartão de crédito"],
-                    ["debito", "Cartão de débito"],
-                    ["dinheiro", "Dinheiro"],
-                    ["outro", "Outro"],
-                    ["pix", "Pix"],
-                    ["transferencia", "Transferência"],
-                ],
+                options: paymentTypes,
             },
             { name: "banco_id", label: "Instituição", icon: "bank", type: "select", source: "bancos" },
+            { name: "descricao", label: "Apelido (opcional)", icon: "card", wide: true },
         ],
         columns: [
-            ["descricao", "Forma"],
             ["tipo", "Tipo"],
             ["banco_id", "Instituição"],
+            ["descricao", "Apelido"],
             ["ativo", "Ativa"],
         ],
     },

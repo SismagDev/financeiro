@@ -91,8 +91,8 @@ async function run() {
             { path: "/formas-pagamento", table: "formas_pagamento", id: "forma", create: (f: Fixture): Body => ({ descricao: "Forma nova", tipo: "pix", banco_id: f.banco }), patch: { descricao: "Forma editada" } },
             { path: "/planos-contas", table: "planos_contas", id: "plano", create: (_f: Fixture): Body => ({ descricao: "Plano novo" }), patch: { descricao: "Plano editado" } },
             { path: "/lancamentos", table: "lancamentos", id: "pagar", create: (f: Fixture): Body => ({ descricao: "Conta nova", valor: 100, tipo: "pagar", data_vencimento: "2026-10-20", pessoa_id: f.pessoa, banco_id: f.banco, plano_conta_id: f.plano }), patch: { descricao: "Conta editada" } },
-            { path: "/movimentacoes", table: "movimentacoes", id: "pagamento", create: (f: Fixture): Body => ({ lancamento_id: f.pagar, forma_pagamento_id: f.forma, valor: 1 }), patch: { valor: 2 } },
-            { path: "/recebimentos", table: "recebimentos", id: "recebimento", create: (f: Fixture): Body => ({ lancamento_id: f.receber, forma_pagamento_id: f.forma, valor: 1 }), patch: { valor: 2 } },
+            { path: "/movimentacoes", table: "movimentacoes", id: "pagamento", create: (f: Fixture): Body => ({ lancamento_id: f.pagar, banco_id: f.banco, forma_pagamento_id: f.forma, valor: 1 }), patch: { valor: 2 } },
+            { path: "/recebimentos", table: "recebimentos", id: "recebimento", create: (f: Fixture): Body => ({ lancamento_id: f.receber, banco_id: f.banco, forma_pagamento_id: f.forma, valor: 1 }), patch: { valor: 2 } },
         ] as const;
         for (const config of configs) {
             for (const f of [a, b]) {

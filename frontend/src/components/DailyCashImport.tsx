@@ -1,9 +1,10 @@
+import { DateInput } from "./DateInput";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Combobox } from "./Combobox";
 import { DailyCashForm, type DailyCashValues } from "./DailyCashForm";
 import { Icon, IconLabel } from "./Icon";
 import type { Company, OptionLoader, Row } from "../types";
-import { bankColumns, bankOption, paymentColumns, paymentOption } from "../utils/combobox-options";
+import { bankColumns, bankOption, paymentColumns, paymentLabel, paymentOption } from "../utils/combobox-options";
 import "./DailyCashImport.css";
 
 const columns = [["Rec_Dinheiro", "Dinheiro"], ["Rec_Cartão", "Cartão"], ["Rec_Banco", "Banco/Pix"], ["Rec_Outros", "Outros"]] as const;
@@ -48,7 +49,7 @@ export function DailyCashImport(props: Props) {
                     setFile(text); setFilename(selected.name);
                 });
             }} /></label>
-            <label className="form-field"><IconLabel name="calendar">Data inicial</IconLabel><input type="date" required value={start} disabled={props.busy} onChange={event => setStart(event.target.value)} /></label>
+            <label className="form-field"><IconLabel name="calendar">Data inicial</IconLabel><DateInput required value={start} disabled={props.busy} onChange={event => setStart(event.target.value)} /></label>
         </div><button type="button" className="button button-secondary" disabled={props.busy || !file || !start} onClick={() => void run(async () => {
             const analyze = (sistema?: string) => props.request<Analysis>("/importacao/caixa-diario", { method: "POST", body: JSON.stringify({ acao: "analisar", arquivo: file, data_inicial: start, sistema }) }, props.companyId);
             const discovery = await analyze();
@@ -109,13 +110,12 @@ function DailyCashImportStage({ companies, companyId, request, busy, onBusy, onC
     }
     const loader = (data: Lookup): OptionLoader => async (source, query) => {
         const key = source.startsWith("formasBanco:") ? "formas" : source as keyof Lookup;
-        const rows = (data[key] || []).filter(row => (!source.startsWith("formasBanco:") || row.banco_id === source.slice(12)) && String(row.descricao).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-        if (key === "bancos") return { options: rows.map(bankOption), columns: bankColumns, hasMore: false };
-        if (key === "formas") return { options: rows.map(row => {
-            const company = companies.find(item => item.id === row.empresa_id);
-            return paymentOption(row, company?.identificador || company?.nome, String(data.bancos.find(bank => bank.id === row.banco_id)?.descricao || ""));
-        }), columns: paymentColumns, hasMore: false };
-        return { options: rows.map(row => [String(row.id), String(row.descricao)]), hasMore: false };
+        const options = (data[key] || []).filter(row => !source.startsWith("formasBanco:") || row.banco_id === source.slice(12)).map(row => {
+            if (key === "bancos") return bankOption(row);
+            if (key === "formas") return paymentOption(row, String(data.bancos.find(bank => bank.id === row.banco_id)?.descricao || ""));
+            return [String(row.id), String(row.descricao)] as [string, string];
+        }).filter(([, label, cells]) => [label, ...(cells || [])].some(text => text.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+        return { options, columns: key === "formas" ? paymentColumns : key === "bancos" ? bankColumns : undefined, hasMore: false };
     };
     function updateMapping(filial: string, mapping: Mapping) {
         setMappings(current => ({ ...current, [filial]: mapping })); setPreview(null);
@@ -145,8 +145,8 @@ function DailyCashImportStage({ companies, companyId, request, busy, onBusy, onC
             <p>{filename} · {analysis.dias.length} dias no período · {analysis.anteriores} registros anteriores ignorados.</p>
             {analysis.filiais.map(filial => {
                 const mapping = mappings[filial] || emptyMapping(), data = lookups[mapping.empresa_id];
-                const forms = data?.formas.slice().sort((a,b) => String(a.descricao).localeCompare(String(b.descricao), "pt-BR") || String(data.bancos.find(bank => bank.id === a.banco_id)?.descricao).localeCompare(String(data.bancos.find(bank => bank.id === b.banco_id)?.descricao), "pt-BR"))
-                    .map(form => paymentOption(form, filial, String(data.bancos.find(bank => bank.id === form.banco_id)?.descricao || ""))) || [];
+                const forms = data?.formas.slice().sort((a,b) => paymentLabel(a).localeCompare(paymentLabel(b), "pt-BR") || String(data.bancos.find(bank => bank.id === a.banco_id)?.descricao).localeCompare(String(data.bancos.find(bank => bank.id === b.banco_id)?.descricao), "pt-BR"))
+                    .map(form => paymentOption(form, String(data.bancos.find(bank => bank.id === form.banco_id)?.descricao || ""))) || [];
                 return <fieldset key={filial} disabled={locked}><legend>Filial {filial}</legend><div className="form-grid cash-import-mapping">
                     <label className="form-field">Empresa<Combobox label={`Empresa da filial ${filial}`} disabled={locked} value={mapping.empresa_id} options={companies.map(company => [company.id, company.nome])} onChange={id => {
                         updateMapping(filial, emptyMapping(id));

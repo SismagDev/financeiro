@@ -1,3 +1,4 @@
+import { DateInput } from "../components/DateInput";
 import { useMessageBox } from "../hooks/useMessageBox";
 import { SearchInput } from "../components/SearchInput";
 import { Combobox } from "../components/Combobox";
@@ -448,8 +449,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                         <form className="admin-license-form" onSubmit={saveLicense}>
                             <label>
                                 Vencimento da licença
-                                <input
-                                    type="date"
+                                <DateInput
                                     value={licenseDate}
                                     onChange={(event) => setLicenseDate(event.target.value)}
                                     required

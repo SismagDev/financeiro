@@ -1,3 +1,4 @@
+import { DateInput } from "./DateInput";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { installmentPreview, matchesAccount } from "../utils/accounts";
 import { Combobox } from "./Combobox";
@@ -43,11 +44,12 @@ function InputField({ field, selectedRow, defaultDate = "" }: Pick<Props, "selec
     const isNumber = field.type === "number";
     const defaultValue = field.type === "date" ? dateInputValue(selectedRow?.[field.name]) || defaultDate
         : String(selectedRow?.[field.name] ?? (isInstallment ? "1" : ""));
+    if (field.type === "date") return <DateInput name={field.name} required={field.required} defaultValue={defaultValue} />;
     return <>
         <input name={field.name} type={field.type || "text"} required={field.required}
             step={isInstallment ? "1" : isNumber ? "0.01" : undefined} min={isInstallment ? "1" : isNumber ? "0.01" : undefined}
-            max={isInstallment ? "60" : undefined} maxLength={isNumber || field.type === "date" ? undefined : field.maxLength || 200}
-            defaultValue={defaultValue} placeholder={isInstallment ? "1" : isNumber ? "0,00" : field.type === "date" ? "" : `Informe ${field.label.toLowerCase()}`} />
+            max={isInstallment ? "60" : undefined} maxLength={isNumber ? undefined : field.maxLength || 200}
+            defaultValue={defaultValue} placeholder={isInstallment ? "1" : isNumber ? "0,00" : `Informe ${field.label.toLowerCase()}`} />
         {isInstallment && <small className="field-hint">1 para à vista. No parcelamento simples, o intervalo padrão é de 30 dias.</small>}
     </>;
 }
@@ -115,7 +117,7 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
             : isLancamento && field.name === "plano_conta_id" ? <Combobox key={companyId + accountType} name={field.name} label={field.label}
                 source={accountType ? `planos:${accountType}` : "planos"} loadOptions={loadOptions} value={planId} onChange={id => setPlan({ companyId, id })}
                 options={(lookups.planos || []).filter(row => !accountType || !row.tipo || row.tipo === "ambos" || row.tipo === accountType).map(row => [String(row.id), String(row.descricao)])} />
-            : launch && field.name === "data_vencimento" ? <input name={field.name} type="date" required value={due} onChange={event => { const value = event.target.value; if (isLancamento) void changeGeneration(() => { setDue(value); setCompetence(competenceLabel(value)); }); else { setDue(value); setCompetence(competenceLabel(value)); } }} />
+            : launch && field.name === "data_vencimento" ? <DateInput name={field.name} required value={due} onChange={event => { const value = event.target.value; if (isLancamento) void changeGeneration(() => { setDue(value); setCompetence(competenceLabel(value)); }); else { setDue(value); setCompetence(competenceLabel(value)); } }} />
             : field.name === "competencia" ? <input name={field.name} value={competence} required={field.required} placeholder="out/2026" pattern="(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/[0-9]{4}" title="Informe mês/ano, por exemplo out/2026" onChange={event => { const value = event.target.value.toLowerCase(); if (isLancamento) void changeGeneration(() => setCompetence(value)); else setCompetence(value); }} />
             : field.type === "textarea" ? <textarea name={field.name} rows={3} maxLength={5000} defaultValue={String(selectedRow?.[field.name] ?? "")} />
             : isLancamento && field.name === "descricao" ? <Combobox key={companyId + ":" + planId} name="descricao" label="Descrição" required allowCustom maxLength={200}
@@ -167,7 +169,7 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
             </div>}
                 {preview.length ? <div className="installment-preview-wrap"><table className="installment-preview" aria-label="Parcelas">
                     <thead><tr><th>Competência</th><th>Vencimento</th><th>Parcela</th><th>Valor</th></tr></thead>
-                    <tbody>{preview.map(row => <tr key={row.numero}><td>{row.competencia}</td><td><input aria-label={`Vencimento da parcela ${row.numero}`} type="date" required value={row.vencimento} onChange={event => setInstallmentEdits(current => ({ ...current, [row.numero]: { ...current[row.numero], vencimento: event.target.value } }))} /></td><td>{row.numero}/{installments}</td><td><input aria-label={`Valor da parcela ${row.numero}`} type="number" min="0.01" step="0.01" required value={row.valor} onChange={event => setInstallmentEdits(current => ({ ...current, [row.numero]: { ...current[row.numero], valor: event.target.value } }))} /></td></tr>)}</tbody>
+                    <tbody>{preview.map(row => <tr key={row.numero}><td>{row.competencia}</td><td><DateInput aria-label={`Vencimento da parcela ${row.numero}`} required value={row.vencimento} onChange={event => setInstallmentEdits(current => ({ ...current, [row.numero]: { ...current[row.numero], vencimento: event.target.value } }))} /></td><td>{row.numero}/{installments}</td><td><input aria-label={`Valor da parcela ${row.numero}`} type="number" min="0.01" step="0.01" required value={row.valor} onChange={event => setInstallmentEdits(current => ({ ...current, [row.numero]: { ...current[row.numero], valor: event.target.value } }))} /></td></tr>)}</tbody>
                 </table></div> : <p className="installment-preview-empty">Preencha valor, vencimento, competência e os intervalos, se personalizados, para visualizar as parcelas.</p>}
             <div className="installment-total" role="status">Total da operação <b>{total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</b></div>
             <label className="detail-toggle keep-account-data"><input type="checkbox" name="manter_dados_conta" /> Manter dados para cadastrar outra conta</label>

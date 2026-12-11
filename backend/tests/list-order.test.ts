@@ -55,11 +55,11 @@ test("formas mantêm ativas primeiro, nome e instituição antes do recorte de c
     }
     for (const sql of statements) {
         assert.match(sql, /to_jsonb\(base\)::text ILIKE \$\d+/);
-        assert.match(sql, /FROM filtered ORDER BY ativo DESC NULLS LAST, lower\(descricao\) ASC, lower\(banco_descricao\) ASC NULLS LAST, id ASC, empresa_id ASC LIMIT 50 OFFSET/);
+        assert.match(sql, /FROM filtered ORDER BY ativo DESC NULLS LAST, lower\(forma_rotulo\) ASC, lower\(banco_descricao\) ASC NULLS LAST, id ASC, empresa_id ASC LIMIT 50 OFFSET/);
     }
     // Opções A–Z mantêm o filtro de ativas, sem alterar a ordem da tabela.
     const options = buildList(forms, { opcoes: "true" }, [company], { ativo: true });
-    assert.match(options.order, /^translate\(lower\(btrim\(descricao\)\)/);
+    assert.match(options.order, /^translate\(lower\(btrim\(forma_rotulo\)\)/);
     assert.match(options.order, /COLLATE "C" ASC NULLS LAST, id ASC, empresa_id ASC$/);
     assert.match(options.where, /ativo = \$\d+/);
 });

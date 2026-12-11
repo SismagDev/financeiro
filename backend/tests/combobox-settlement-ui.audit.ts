@@ -15,7 +15,7 @@ async function run() {
             desconto: 20, acrescimo: 0, saldo: 80, status: "pendente", quantidade_baixas: 0, data_vencimento: "2026-11-13", competencia: "2026-11-01" };
         const listedAccount = { ...account, id: randomUUID(), pessoa_nome: "Cláudia S. - Filial", descricao: "Compra · material - lote 02", tipo: "receber" };
         const forms = Array.from({ length: 35 }, (_, index) => ({ id: randomUUID(), empresa_id: company, banco_id: bank,
-            descricao: index === 1 ? longPayment : `Forma ${String(index + 1).padStart(2, "0")}`, banco_descricao: bankName, ativo: true }));
+            tipo: index === 1 ? "credito" : "pix", descricao: index === 0 ? "" : index === 1 ? longPayment : `Forma ${String(index + 1).padStart(2, "0")}`, banco_descricao: bankName, ativo: true }));
         const posts: Record<string, number>[] = [], errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         await page.route("**/*", async route => {
@@ -33,7 +33,7 @@ async function run() {
             if (path === "/lancamentos") return url.searchParams.has("resumo") ? route.fulfill({ json: { data: { overdue: 0, overdueRows: [] } } })
                 : list(url.searchParams.has("opcoes") ? [account, listedAccount] : [account]);
             if (path === "/bancos") return list([{ id: bank, empresa_id: company, descricao: bankName }]);
-            if (path === "/formas-pagamento") return list(forms.filter(form => form.descricao.toLowerCase().includes((url.searchParams.get("busca") || "").toLowerCase())));
+            if (path === "/formas-pagamento") return list(forms.filter(form => (form.descricao || (form.tipo === "credito" ? "Cartão de crédito" : "Pix")).toLowerCase().includes((url.searchParams.get("busca") || "").toLowerCase())));
             if (["/recebimentos", "/movimentacoes", "/pessoas", "/planos-contas", "/caixa"].includes(path)) return list([]);
             return route.continue();
         });
@@ -57,9 +57,10 @@ async function run() {
         const outsideList = page.locator(".combobox-results");
         await outsideList.getByRole("option", { name: "Forma 35", exact: true }).waitFor();
         const headers = outsideList.locator(".combobox-column-heading > span");
-        assert.deepEqual(await headers.allTextContents(), ["Filial", "Banco", "Forma de pagamento"]);
+        assert.deepEqual(await headers.allTextContents(), ["Instituição", "Forma de pagamento"]);
         const longOption = outsideList.getByRole("option", { name: longPayment, exact: true });
-        assert.deepEqual(await longOption.locator("span").allTextContents(), [branch, bankName, longPayment]);
+        assert.deepEqual(await longOption.locator("span").allTextContents(), [bankName, longPayment]);
+        assert.deepEqual(await outsideList.getByRole("option", { name: "Pix", exact: true }).locator("span").allTextContents(), [bankName, "Pix"]);
         assert.ok((await bounds(outsideList)).height > 210, "A lista deve mostrar mais linhas que o limite antigo.");
         for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 640 }]) {
             await page.setViewportSize(viewport);
@@ -73,7 +74,7 @@ async function run() {
             const cellBoxes = await Promise.all((await longOption.locator("span").all()).map(cell => cell.boundingBox()));
             assert.ok(headerBoxes.every((header, index) => header && cellBoxes[index] && Math.abs(header.x - cellBoxes[index]!.x) <= 1),
                 "Os dados devem começar na mesma coluna do cabeçalho.");
-            assert.ok(cellBoxes[2]!.width > cellBoxes[1]!.width, "A forma de pagamento precisa de mais espaço que o banco.");
+            assert.ok(cellBoxes[1]!.width > cellBoxes[0]!.width, "A forma de pagamento precisa de mais espaço que o banco.");
         }
         for (let i = 0; i < 25; i++) await filter.press("ArrowDown");
         const active = outsideList.locator(".active");
@@ -82,6 +83,19 @@ async function run() {
         await filter.press("Escape");
         assert.equal(await outsideList.count(), 0);
         await filter.evaluate(input => input.parentElement!.parentElement!.removeAttribute("style"));
+
+        // O mesmo registro legado continua selecionável pelo ID após remover o apelido.
+        await filter.fill(longPayment);
+        await outsideList.getByRole("option", { name: longPayment, exact: true }).click();
+        assert.equal(await filter.inputValue(), longPayment);
+        forms[1]!.descricao = "";
+        await filter.click();
+        const renamed = outsideList.getByRole("option", { name: "Cartão de crédito", exact: true });
+        await renamed.waitFor();
+        assert.equal(await renamed.getAttribute("aria-selected"), "true");
+        assert.deepEqual(await renamed.locator("span").allTextContents(), [bankName, "Cartão de crédito"]);
+        await renamed.click();
+        assert.equal(await filter.inputValue(), "Cartão de crédito");
 
         // Dentro do modal: clipping, zoom, busca, toque, teclado e fechamento.
         await page.setViewportSize({ width: 1440, height: 1000 });
@@ -115,7 +129,7 @@ async function run() {
         await payment.press("Enter");
         assert.equal(await list.count(), 0);
         await payment.click();
-        await dialog.getByText("Valor do saldo a baixar", { exact: true }).click();
+        await dialog.getByRole("heading", { name: "Registrar pagamento", exact: true }).click();
         assert.equal(await list.count(), 0);
 
         // O formulário envia o excedente em acrescimo, somando apenas o ajuste manual.
@@ -128,6 +142,8 @@ async function run() {
             assert.equal(await dialog.getByRole("button", { name: /Confirmar baixa/ }).isEnabled(), true);
         }
         assert.match(await dialog.getByText(/Acréscimo automático de/).innerText(), /15,35/);
+        assert.equal(await dialog.getByLabel("Modificador", { exact: true }).count(), 0);
+        await dialog.getByRole("button", { name: "Acrescentar modificador" }).click();
         await dialog.getByLabel("Modificador", { exact: true }).selectOption("acrescimo");
         await dialog.getByLabel("Valor do modificador", { exact: true }).fill("2.10");
         assert.equal(Number(await dialog.locator('input[name="valor"]').inputValue()), 97.45);

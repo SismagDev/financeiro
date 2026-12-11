@@ -76,7 +76,7 @@
 .art-copy {
     position: relative;
     z-index: 1;
-    margin-top: 100px;
+    margin-top: clamp(20px, 7vh, 100px);
 }
 .art-copy .eyebrow {
     color: #a2c6ae;
@@ -97,14 +97,14 @@
 .art-card {
     position: relative;
     z-index: 1;
-    margin-top: 54px;
-    width: min(440px, 100%);
+    margin: clamp(12px, 3vh, 40px) 0;
+    width: min(400px, 100%);
     background: #fff;
     color: #1b2928;
     border-radius: 17px;
     padding: 22px 24px 17px;
-    box-shadow: 0 25px 70px rgba(5, 25, 18, 0.24);
-    transform: rotate(-1deg);
+    box-shadow: 0 12px 32px rgba(5, 25, 18, 0.18);
+
 }
 .art-card-head,
 .art-card-foot {
@@ -127,7 +127,7 @@
     font-size: 10px;
 }
 .art-bars {
-    height: 95px;
+    height: clamp(64px, 9vh, 95px);
     margin: 21px 0 14px;
     border-bottom: 1px solid var(--panel-border);
     display: flex;
@@ -3192,4 +3192,13 @@ body:has(.bounded-list-area), #root:has(.bounded-list-area) { min-height: calc(1
     .topbar-actions .company-filter select { width: 145px; max-width: 100%; font-size: 12px; }
     .notification-anchor { position: static; }
     .notification-popover { top: calc(100% + 6px); right: 12px; width: min(360px, calc(100vw / var(--app-zoom, 1) - 24px)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .art-bars i { transform-origin: bottom; animation: login-bar-rise .55s ease-out both; }
+    @keyframes login-bar-rise { from { transform: scaleY(.8); opacity: .6; } }
+}
+@media (max-width: 600px) and (max-height: 740px) {
+    .auth-form-side { padding-block: 65px 48px; }
+    .auth-subtitle { margin-bottom: 18px; }
 }

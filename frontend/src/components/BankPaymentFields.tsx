@@ -25,8 +25,8 @@ export function BankPaymentFields({ banks, paymentForms, loadOptions, initial, v
                 placeholder={current.banco_id ? "Selecione uma opção" : "Selecione o banco primeiro"}
                 source={current.banco_id ? `formasBanco:${current.banco_id}` : undefined} loadOptions={loadOptions}
                 value={current.forma_pagamento_id} onChange={forma_pagamento_id => change({ ...current, forma_pagamento_id })}
-                columns={paymentColumns} options={paymentForms.filter(row => row.banco_id === current.banco_id && row.ativo !== false)
-                    .map(row => paymentOption(row, undefined, String(banks.find(bank => bank.id === row.banco_id)?.descricao || "")))} />
+                columns={paymentColumns} options={paymentForms.filter(row => row.id === current.forma_pagamento_id || (row.banco_id === current.banco_id && row.ativo !== false))
+                    .map(row => paymentOption(row, String(banks.find(bank => bank.id === row.banco_id)?.descricao || "")))} />
         </label>
     </>;
 }

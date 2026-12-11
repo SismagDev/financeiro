@@ -1,3 +1,4 @@
+import { DateInput } from "./DateInput";
 import { useState, type FormEvent } from "react";
 import { BankPaymentFields } from "./BankPaymentFields";
 import { Icon, IconLabel } from "./Icon";
@@ -33,16 +34,18 @@ export function SettlementForm({ account, banks, paymentForms, remaining, busy, 
                 <input type="number" min="0.01" step="0.01" required value={base} onChange={event => setBase(event.target.value)} />
             </label>
             <label className="form-field"><IconLabel name="calendar">Data</IconLabel>
-                <input name="data" type="date" defaultValue={date} />
+                <DateInput name="data" defaultValue={date} />
             </label>
-            <label className="form-field"><IconLabel name="arrows">Modificador</IconLabel>
-                <select aria-label="Modificador" value={modifier} onChange={event => { setModifier(event.target.value); setModifierValue("0"); }}>
-                    <option value="acrescimo">Acréscimo</option><option value="desconto">Desconto</option><option value="none">Sem ajuste</option>
-                </select>
-            </label>
-            <label className="form-field"><IconLabel name="wallet">Valor do modificador</IconLabel>
-                <input type="number" min="0" max={modifier === "desconto" ? principal : undefined} step="0.01" required disabled={modifier === "none"} value={modifierValue} onChange={event => setModifierValue(event.target.value)} />
-            </label>
+            {modifier === "none" ? <button type="button" className="text-button" disabled={busy} onClick={() => setModifier("desconto")}>Acrescentar modificador</button> : <>
+                <label className="form-field"><IconLabel name="arrows">Modificador</IconLabel>
+                    <select aria-label="Modificador" value={modifier} onChange={event => { setModifier(event.target.value); setModifierValue("0"); }}>
+                        <option value="acrescimo">Acréscimo</option><option value="desconto">Desconto</option><option value="none">Remover modificador</option>
+                    </select>
+                </label>
+                <label className="form-field"><IconLabel name="wallet">Valor do modificador</IconLabel>
+                    <input type="number" min="0" max={modifier === "desconto" ? principal : undefined} step="0.01" required value={modifierValue} onChange={event => setModifierValue(event.target.value)} />
+                </label>
+            </>}
         </div>
         <input name="valor" type="hidden" value={finalValue.toFixed(2)} />
         <input name="desconto" type="hidden" value={discount} />

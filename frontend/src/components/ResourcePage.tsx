@@ -1,3 +1,5 @@
+import { DateInput } from "./DateInput";
+import { paymentColumns, paymentOption } from "../utils/combobox-options";
 import "./ResourcePage.css";
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -175,7 +177,7 @@ export function ResourcePage({
             }
         } finally { submitting.current = false; }
     }
-    const columns: [string, string][] = ["lancamentos", "baixas", "pessoas", "formas", "bancos"].includes(resource.key)
+    const columns: [string, string][] = ["lancamentos", "baixas", "pessoas", "bancos"].includes(resource.key)
         ? [["empresa_identificador", "Empresa"], ...resource.columns.filter(([key]) => resource.key !== "lancamentos" || key !== "tipo")] : resource.columns;
     const showSettlement = resource.key === "lancamentos";
     const hasFilters = Boolean((personFilters && (!personFilters.mostrarClientes || !personFilters.mostrarFornecedores)) || search || dateFilters?.dataInicial || dateFilters?.dataFinal || dateFilters?.formaPagamento ||
@@ -213,7 +215,6 @@ export function ResourcePage({
                     {headingHelp
                         ? <ContextHelp key={resource.key} as="h1" title={resource.title} icon={<Icon name={resource.icon} size={25} />}>{headingHelp}</ContextHelp>
                         : <h1><Icon name={resource.icon} size={25} />{resource.title}</h1>}
-                    <p>Consulte e organize os registros da sua empresa.</p>
                     {companyFilter}
                 </div>
                 {showSettlement ? <div className="account-create-buttons">
@@ -225,7 +226,7 @@ export function ResourcePage({
                 </div> : <div className="account-create-buttons">
                     {reportAction}
                     <button className="button button-primary" onClick={() => onCreate()}>
-                        <Icon name={resource.key === "baixas" ? "document" : "plus"} size={18} /> {resource.key === "baixas" || resource.key === "pessoas" ? "Nova" : "Novo"} {resource.singular}
+                        <Icon name={resource.key === "baixas" ? "document" : "plus"} size={18} /> {["baixas", "pessoas", "formas"].includes(resource.key) ? "Nova" : "Novo"} {resource.singular}
                     </button>
                 </div>}
             </div>
@@ -271,8 +272,8 @@ export function ResourcePage({
                                 <SearchInput value={search} onChange={onSearch} placeholder="Cliente ou descrição" aria-label="Buscar cliente ou descrição" />
                             </label>
                             <label><span className="icon-label"><Icon name="filter" size={14} /> Forma de pagamento</span>
-                                <Combobox source="formas" loadOptions={loadOptions} label="Filtrar por forma de pagamento" placeholder="Todas as formas" emptyLabel="Todas as formas" value={lancamentoFilters.formaPagamento}
-                                    options={paymentForms.map(item => [String(item.id), String(item.descricao)])}
+                                <Combobox columns={paymentColumns} source="formas" loadOptions={loadOptions} label="Filtrar por forma de pagamento" placeholder="Todas as formas" emptyLabel="Todas as formas" value={lancamentoFilters.formaPagamento}
+                                    options={paymentForms.map(item => paymentOption(item))}
                                     onChange={formaPagamento => onLancamentoFiltersChange({ ...lancamentoFilters, formaPagamento })} />
                             </label>
                             <label>Tipo
@@ -282,8 +283,7 @@ export function ResourcePage({
                             </label>
                             <label>
                                 Data inicial
-                                <input
-                                    type="date"
+                                <DateInput
                                     value={lancamentoFilters.dataInicial}
                                     onChange={(event) =>
                                         onLancamentoFiltersChange({
@@ -295,8 +295,7 @@ export function ResourcePage({
                             </label>
                             <label>
                                 Data final
-                                <input
-                                    type="date"
+                                <DateInput
                                     value={lancamentoFilters.dataFinal}
                                     onChange={(event) =>
                                         onLancamentoFiltersChange({
@@ -451,10 +450,10 @@ export function ResourcePage({
                                             quickSettlement && quickSettlement.row.id === row.id && quickSettlement.row.empresa_id === row.empresa_id ?
                                                 <div className="quick-settlement" ref={quickRoot} key={String(row.id)} style={{ "--quick-top": `${mobileActionPosition.top}px`, "--quick-left": `${mobileActionPosition.left}px` } as import("react").CSSProperties}>
                                                     <Combobox label="Forma de pagamento da baixa rápida" required disabled={busy}
-                                                        value={quickSettlement.paymentForm} source="formasAtivas"
+                                                        value={quickSettlement.paymentForm} columns={paymentColumns} source="formasAtivas"
                                                         loadOptions={quickOptions}
                                                         options={paymentForms.filter(item => item.ativo !== false && item.empresa_id === row.empresa_id)
-                                                            .map(item => [String(item.id), String(item.descricao)])}
+                                                            .map(item => paymentOption(item))}
                                                         onChange={paymentForm => setQuickSettlement(current => current ? { ...current, paymentForm } : null)} />
                                                     <button type="button" className="quick-settlement-confirm" title="Confirmar baixa rápida" aria-label="Confirmar baixa rápida"
                                                         disabled={busy || !quickSettlement.paymentForm} onClick={() => void confirmQuickSettlement()}><Icon name="document" size={18} /></button>
@@ -491,7 +490,7 @@ export function ResourcePage({
                                         ? "Tente ajustar os filtros ou buscar por outro termo."
                                         : "Adicione seu primeiro registro para manter tudo organizado."
                                 }
-                                action={hasFilters ? undefined : `${showSettlement || resource.key === "baixas" || resource.key === "pessoas" ? "Nova" : "Novo"} ${resource.singular}`}
+                                action={hasFilters ? undefined : `${showSettlement || ["baixas", "pessoas", "formas"].includes(resource.key) ? "Nova" : "Novo"} ${resource.singular}`}
                                 onAction={onCreate}
                             />
                         )

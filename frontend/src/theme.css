@@ -606,3 +606,6 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
     .summary-card strong { font-size: 16px; }
     .page-caixa .settlement-filter-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+input[type="date"][data-empty="true"]::-webkit-datetime-edit { color: #647d81; -webkit-text-fill-color: #647d81; }
+input[type="date"][data-empty="true"] { color: #647d81; }

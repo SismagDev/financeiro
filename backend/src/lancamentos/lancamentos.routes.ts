@@ -108,7 +108,7 @@ router.post("/caixa-diario", writeAccess, async (req: Request, res: Response) =>
     }
 });
 
-const createSchema = schema.create.extend({ forma_pagamento_id: z.string().uuid().optional(), parcelas_personalizadas: customInstallmentsSchema.optional() });
+const createSchema = schema.create.extend({ id: z.uuidv4().optional(), forma_pagamento_id: z.string().uuid().optional(), parcelas_personalizadas: customInstallmentsSchema.optional() });
 const installmentSchema = createSchema.extend({
     pessoa_id: z.string().uuid().nullable().optional(),
     banco_id: z.string().uuid().nullable().optional(),
@@ -132,7 +132,7 @@ for (const [path, validator] of [["/", createSchema], ["/parcelado", installment
 
 router.post("/:id/baixar", writeAccess, async (req: Request, res: Response) => {
     const id = z.string().uuid().safeParse(req.params.id);
-    const body = z.object({ banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: z.coerce.number().positive(), data: data.optional(), ...settlementConfirmationShape, ...settlementAdjustmentShape }).strict().safeParse(req.body);
+    const body = z.object({ id: z.uuidv4().optional(), banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: z.coerce.number().positive(), data: data.optional(), ...settlementConfirmationShape, ...settlementAdjustmentShape }).strict().safeParse(req.body);
     if (!id.success) return res.status(400).json({ message: "ID inválido" });
     if (!body.success) return res.status(400).json(formatarErroZod(body.error));
 
@@ -146,7 +146,7 @@ router.post("/:id/baixar", writeAccess, async (req: Request, res: Response) => {
         );
         const settlementTable = receiving.rows[0]?.tipo === "receber" ? "recebimentos" : table;
         const settlement = await createSettlement(client, req.empresaId!, settlementTable, {
-            lancamentoId: id.data,
+            id: body.data.id, lancamentoId: id.data,
             formaPagamentoId: body.data.forma_pagamento_id,
             bancoId: body.data.banco_id,
             valor: body.data.valor,

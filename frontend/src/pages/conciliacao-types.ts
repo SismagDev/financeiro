@@ -1,5 +1,5 @@
 export type Bank={id:string;descricao:string;agencia:string|null;conta:string|null};
-export type Form={id:string;descricao:string;banco_id:string|null};
+export type Form={id:string;descricao:string|null;tipo:string;banco_id:string|null};
 export type Acquirer={id:string;nome:string;bancos_destino:string[];estabelecimentos:string[]};
 export type Local={id:string;nome:string;tipo:string;banco_id:string|null;adquirente_id:string|null;abertura_centavos:string|null};
 export type Config={dias_tolerancia:number;tolerancia_centavos:number;confirmar_lote:boolean;mapeamentos:Record<string,Mapping>;contratos:unknown[];plano_taxas_id?:string;bandeiras_rede?:{mastercard:string[];visa:string[]}};

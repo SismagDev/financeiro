@@ -102,9 +102,10 @@ export async function createSettlement(client: PoolClient, empresaId: string, ta
     await ensureValueFits(client, empresaId, input.lancamentoId, launch, principal, config, undefined, input);
     const result = await client.query<{ id: string }>(
         `INSERT INTO ${config.table} (empresa_id, lancamento_id, forma_pagamento_id, valor, ${config.dateColumn}, desconto, acrescimo, id)
-         VALUES ($1, $2, $3, $4, COALESCE($5::date, CURRENT_DATE), $6, $7, $8) RETURNING id`,
+         VALUES ($1, $2, $3, $4, COALESCE($5::date, CURRENT_DATE), $6, $7, $8) ${input.id ? "ON CONFLICT (id, empresa_id) DO NOTHING" : ""} RETURNING id`,
         [empresaId, input.lancamentoId, input.formaPagamentoId, input.valor.toFixed(2), input.data ?? null, desconto.toFixed(2), acrescimo.toFixed(2), input.id ?? randomUUID()],
     );
+    if (!result.rows[0]) throw new SettlementError("Baixa já registrada. Consulte o histórico da conta.", 409);
     const launchStatus = await refreshLaunchStatus(client, empresaId, input.lancamentoId, config);
     return { id: result.rows[0].id, ...launchStatus };
 }

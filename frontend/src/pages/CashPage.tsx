@@ -5,7 +5,7 @@ import { ContextHelp } from "../components/ContextHelp";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
 import type { ListMeta, Row, OptionLoader } from "../types";
-import { bankAccountLabel } from '../utils/banks';
+import { bankColumns, bankOption } from '../utils/combobox-options';
 
 type CashFilters = SettlementFilterValues & { banco: string; natureza: string };
 
@@ -102,8 +102,8 @@ export function CashPage({
                 <div className="list-toolbar">
                     <SettlementFilters filters={filters} onChange={values => onFiltersChange({ ...filters, ...values })}
                         paymentForms={(lookups.formas || []).filter(row => !filters.banco || row.banco_id === filters.banco)} loadOptions={loadPaymentOptions}>
-                        <label>Banco<Combobox label="Filtrar por banco" placeholder="Todos os bancos" emptyLabel="Todos os bancos" source="bancos" loadOptions={loadOptions}
-                            value={filters.banco} options={(lookups.bancos || []).map(row => [String(row.id), bankAccountLabel(row)])}
+                        <label>Banco<Combobox label="Filtrar por banco" placeholder="Todos os bancos" emptyLabel="Todos os bancos" columns={bankColumns} source="bancos" loadOptions={loadOptions}
+                            value={filters.banco} options={(lookups.bancos || []).map(bankOption)}
                             onChange={banco => onFiltersChange({ ...filters, banco, formaPagamento: "" })} /></label>
                         <label>Natureza<Combobox label="Natureza do movimento" required value={filters.natureza}
                             options={[["ambos", "Entradas e saídas"], ["entradas", "Entradas"], ["saidas", "Saídas"]]}

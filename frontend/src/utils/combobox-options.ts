@@ -1,3 +1,4 @@
+import { paymentTypes } from "./payment-types";
 import type { ComboboxColumn, ComboboxOption, Row } from "../types";
 import { bankAccountLabel } from "./banks";
 
@@ -8,7 +9,7 @@ export const bankColumns: ComboboxColumn[] = [
     { label: "Banco", weight: 2 }, { label: "Agência", weight: 1 }, { label: "Conta", weight: 1.25 },
 ];
 export const paymentColumns: ComboboxColumn[] = [
-    { label: "Filial", weight: 1 }, { label: "Banco", weight: 1.2 }, { label: "Forma de pagamento", weight: 2 },
+    { label: "Instituição", weight: 1.2 }, { label: "Forma de pagamento", weight: 2 },
 ];
 
 export function optionWithColumns(value: string, cells: string[], label = cells.filter(Boolean).join(" · ")): ComboboxOption {
@@ -27,9 +28,11 @@ export function bankOption(row: Row): ComboboxOption {
     ], bankAccountLabel(row));
 }
 
-export function paymentOption(row: Row, companyName?: string, bankName?: string): ComboboxOption {
-    const label = String(row.descricao || "Sem descrição");
-    return optionWithColumns(String(row.id), [
-        String(row.empresa_identificador || companyName || ""), String(row.banco_descricao || bankName || "Sem banco"), label,
-    ], label);
+export function paymentLabel(row?: Row): string {
+    return String(row?.descricao || "").trim() || paymentTypes.find(([type]) => type === row?.tipo)?.[1] || "—";
+}
+
+export function paymentOption(row: Row, bankName?: string): ComboboxOption {
+    const label = paymentLabel(row);
+    return optionWithColumns(String(row.id), [String(row.banco_descricao || bankName || "Sem banco"), label], label);
 }

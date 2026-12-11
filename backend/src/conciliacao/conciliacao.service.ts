@@ -1,3 +1,4 @@
+import { rotuloForma } from "../formas_pagamento/rotulo";
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../db';
@@ -107,11 +108,11 @@ export async function dadosIniciais(empresa: string) {
 const financialSql = `SELECT s.id,s.empresa_id,s.lancamento_id,s.origem,s.tipo,s.data,s.valor_centavos,s.descricao,s.forma_pagamento,s.banco_id,l.data_vencimento::text AS vencimento,
     s.valor_centavos-COALESCE((SELECT SUM(v.valor_centavos) FROM conciliacao_vinculos v WHERE v.empresa_id=s.empresa_id AND v.desfeito_em IS NULL AND (v.movimentacao_id=s.id OR v.recebimento_id=s.id)),0) AS disponivel
     FROM (
-        SELECT m.id,m.empresa_id,m.lancamento_id,'movimentacoes'::text origem,'pagar'::text tipo,m.data_movimentacao::text data,round(m.valor*100)::bigint valor_centavos,l.descricao,fp.descricao forma_pagamento,fp.banco_id
+        SELECT m.id,m.empresa_id,m.lancamento_id,'movimentacoes'::text origem,'pagar'::text tipo,m.data_movimentacao::text data,round(m.valor*100)::bigint valor_centavos,l.descricao,${rotuloForma("fp")} forma_pagamento,fp.banco_id
         FROM movimentacoes m JOIN lancamentos l ON l.empresa_id=m.empresa_id AND l.id=m.lancamento_id JOIN formas_pagamento fp ON fp.empresa_id=m.empresa_id AND fp.id=m.forma_pagamento_id
         WHERE m.empresa_id=$1 AND m.natureza_financeira='normal'
         UNION ALL
-        SELECT r.id,r.empresa_id,r.lancamento_id,'recebimentos','receber',r.data_recebimento::text,round(r.valor*100)::bigint,l.descricao,fp.descricao,fp.banco_id
+        SELECT r.id,r.empresa_id,r.lancamento_id,'recebimentos','receber',r.data_recebimento::text,round(r.valor*100)::bigint,l.descricao,${rotuloForma("fp")},fp.banco_id
         FROM recebimentos r JOIN lancamentos l ON l.empresa_id=r.empresa_id AND l.id=r.lancamento_id JOIN formas_pagamento fp ON fp.empresa_id=r.empresa_id AND fp.id=r.forma_pagamento_id
         WHERE r.empresa_id=$1 AND r.natureza_financeira='normal' AND NOT EXISTS(SELECT 1 FROM conciliacao_origens o WHERE o.empresa_id=r.empresa_id AND o.recebimento_id=r.id)) s JOIN lancamentos l ON l.empresa_id=s.empresa_id AND l.id=s.lancamento_id
     UNION ALL SELECT l.id,l.empresa_id,l.id,'lancamentos',l.tipo,l.data_vencimento::text,round((l.valor-l.desconto+l.acrescimo-COALESCE(s.total,0))*100)::bigint,l.descricao,NULL,l.banco_id,l.data_vencimento::text,

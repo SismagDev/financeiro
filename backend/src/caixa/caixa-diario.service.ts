@@ -7,6 +7,7 @@ import { createLaunches } from "../lancamentos/lancamentos.service";
 import { createSettlement, SettlementError } from "../lancamentos/settlement.service";
 
 export const dailyCashSchema = z.object({
+    id: z.uuidv4().optional(),
     data: z.string().date(), tipo_caixa_diario_id: z.string().uuid(), valor: adjustmentSchema.refine(value => value > 0),
     observacoes: z.string().trim().max(5000).nullable().optional(),
     baixas: z.array(z.object({ banco_id: z.string().uuid(), forma_pagamento_id: z.string().uuid(),
@@ -35,7 +36,7 @@ export async function createDailyCash(empresaId: string, input: DailyCashInput, 
         const plan = importPlanId ? (await client.query<{ id: string; tipo: string }>("SELECT id, tipo FROM planos_contas WHERE empresa_id=$1 AND id=$2 AND tipo IN ('receber','ambos')", [empresaId, importPlanId])).rows[0] : await resolveDailyCashPlan(client, empresaId);
         if (!plan) throw new SettlementError("Plano de contas incompatível com a empresa ou com recebimentos");
         const result = await createLaunches(empresaId, {
-            descricao: type.rows[0].descricao, tipo: "receber", valor: input.valor, data_vencimento: input.data,
+            id: input.id, descricao: type.rows[0].descricao, tipo: "receber", valor: input.valor, data_vencimento: input.data,
             observacoes: input.observacoes, plano_conta_id: plan.id, tipo_caixa_diario_id: input.tipo_caixa_diario_id,
         }, client, imported ? dailyCashImportId(empresaId, input.data, importPlanId) : undefined);
         for (const settlement of input.baixas) await createSettlement(client, empresaId, "recebimentos", {

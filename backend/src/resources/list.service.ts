@@ -1,3 +1,4 @@
+import { rotuloForma } from "../formas_pagamento/rotulo";
 import { z } from "zod";
 import { pool } from "../db";
 import { historicalRecordId } from "../utils/access-import";
@@ -36,7 +37,7 @@ export const settlementsSql = (scope = "$1", cash = false) => ["movimentacoes", 
         '${receiving ? "receber" : "pagar"}'::text AS tipo, ${cash ? `COALESCE(s.${date}, s.created_at::date)` : `s.${date}`} AS data_baixa,
         ${receiving ? "s.data_recebimento" : "NULL::date"} AS data_recebimento,
         ${receiving ? "NULL::date" : "s.data_movimentacao"} AS data_movimentacao,
-        l.pessoa_id, l.descricao, l.tipo AS categoria, p.nome AS pessoa_nome, fp.descricao AS forma_pagamento_descricao,
+        l.pessoa_id, l.descricao, l.tipo AS categoria, p.nome AS pessoa_nome, ${rotuloForma("fp")} AS forma_pagamento_descricao,
         ${cash ? "CASE WHEN co.recebimento_id IS NOT NULL OR s.natureza_financeira='retencao' THEN NULL::uuid ELSE COALESCE(fp.banco_id, l.banco_id) END" : "fp.banco_id"} AS banco_id, b.descricao AS banco_descricao, ${cash ? "CASE WHEN s.natureza_financeira='retencao' THEN 'Retenção pela adquirente' ELSE COALESCE(cl.nome,b.descricao) END" : "b.descricao"} AS instituicao
         FROM ${table} s JOIN lancamentos l ON l.id = s.lancamento_id AND l.empresa_id = s.empresa_id
         ${cash ? "JOIN empresas e ON e.id = s.empresa_id" : ""}
@@ -98,7 +99,7 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
         FROM lancamentos l LEFT JOIN pessoas p ON p.id = l.pessoa_id AND p.empresa_id = l.empresa_id
         LEFT JOIN planos_contas pc ON pc.id = l.plano_conta_id AND pc.empresa_id = l.empresa_id
         WHERE l.empresa_id = ANY($1::uuid[])${descriptionPlan} ${query.opcoes === "descricoes" ? "ORDER BY lower(btrim(l.descricao)), l.id" : ""}`;
-    const source = config.source ?? (launches ? query.opcoes ? launchOptions : launchesListSql : settlements ? settlementsSql("$1", cash) : `SELECT t.*${config.table === "formas_pagamento" ? ", b.descricao AS banco_descricao" : ""}
+    const source = config.source ?? (launches ? query.opcoes ? launchOptions : launchesListSql : settlements ? settlementsSql("$1", cash) : `SELECT t.*${config.table === "formas_pagamento" ? `, b.descricao AS banco_descricao, ${rotuloForma("t")} AS forma_rotulo` : ""}
         FROM ${config.table} t ${config.table === "formas_pagamento" ? "LEFT JOIN bancos b ON b.id = t.banco_id AND b.empresa_id = t.empresa_id" : ""}
         WHERE t.empresa_id = ANY($1::uuid[])`);
     if (!settlements) {
@@ -158,7 +159,7 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
     // Usa o mesmo texto exibido no seletor de contas; descrições livres têm rótulo próprio.
     const optionLabel = launches && query.opcoes !== "descricoes"
         ? "concat_ws(' · ', NULLIF(pessoa_nome, ''), NULLIF(descricao, ''), CASE WHEN tipo = 'receber' THEN 'Recebimento' ELSE 'Pagamento' END)"
-        : people || config.table === "funcionarios" ? "nome" : "descricao";
+        : config.table === "formas_pagamento" ? "forma_rotulo" : people || config.table === "funcionarios" ? "nome" : "descricao";
     const accountOrder = [mapped, ...["tipo", "data_vencimento", "pessoa_nome", "descricao", "num_doc", "valor"].filter(column => column !== mapped)]
         .map((column, index) => {
             const expression = column === "valor" ? "(valor - COALESCE(desconto,0) + COALESCE(acrescimo,0))"
@@ -170,7 +171,7 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
     const order = query.opcoes
         ? `${alphabeticalOrder(optionLabel)} ASC NULLS LAST, id ASC, empresa_id ASC`
         : config.table === "formas_pagamento"
-        ? "ativo DESC NULLS LAST, lower(descricao) ASC, lower(banco_descricao) ASC NULLS LAST, id ASC, empresa_id ASC"
+        ? "ativo DESC NULLS LAST, lower(forma_rotulo) ASC, lower(banco_descricao) ASC NULLS LAST, id ASC, empresa_id ASC"
         : cash ? cashOrder : launches ? `${accountOrder}, id ASC, empresa_id ASC`
         : `${mapped === "valor" && launches ? "(valor - COALESCE(desconto,0) + COALESCE(acrescimo,0))" : mapped} ${direction} NULLS LAST, id ${direction}, empresa_id ${direction}${settlements ? `, origem ${direction}` : ""}`;
     return { source, where: clauses.length ? clauses.join(" AND ") : "TRUE", values, order, launches, cash };

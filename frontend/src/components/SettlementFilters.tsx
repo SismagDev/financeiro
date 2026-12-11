@@ -1,3 +1,5 @@
+import { DateInput } from "./DateInput";
+import { paymentColumns, paymentOption } from "../utils/combobox-options";
 import { useId, type ReactNode } from "react";
 import { Combobox } from "./Combobox";
 import { Icon } from "./Icon";
@@ -21,14 +23,14 @@ export function SettlementFilters({ search, onSearch, filters, onChange, payment
             </label>}
             <label><span className="icon-label"><Icon name="filter" size={14} /> Forma de pagamento</span>
                 <Combobox label="Filtrar por forma de pagamento" placeholder="Todas as formas" emptyLabel="Todas as formas"
-                    source="formas" loadOptions={loadOptions}
-                    value={filters.formaPagamento} options={paymentForms.map(item => [String(item.id), String(item.descricao)])}
+                    columns={paymentColumns} source="formas" loadOptions={loadOptions}
+                    value={filters.formaPagamento} options={paymentForms.map(item => paymentOption(item))}
                     onChange={formaPagamento => onChange({ ...filters, formaPagamento })} />
             </label>
-            <label>Data inicial<input type="date" value={filters.dataInicial} max={filters.dataFinal || undefined}
+            <label>Data inicial<DateInput value={filters.dataInicial} max={filters.dataFinal || undefined}
                 aria-invalid={invalid} aria-describedby={invalid ? id : undefined}
                 onChange={event => onChange({ ...filters, dataInicial: event.target.value })} /></label>
-            <label>Data final<input type="date" value={filters.dataFinal} min={filters.dataInicial || undefined}
+            <label>Data final<DateInput value={filters.dataFinal} min={filters.dataInicial || undefined}
                 aria-invalid={invalid} aria-describedby={invalid ? id : undefined}
                 onChange={event => onChange({ ...filters, dataFinal: event.target.value })} /></label>
             {children}

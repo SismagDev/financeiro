@@ -18,6 +18,8 @@
     overflow: auto;
 }
 
+.report-preview :is(th, td) { overflow-wrap: anywhere; }
+
 .report-preview .report-nowrap {
     white-space: nowrap;
 }

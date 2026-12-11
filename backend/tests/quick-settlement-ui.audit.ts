@@ -152,7 +152,10 @@ async function run() {
             await quick.getByRole("button", { name: "Confirmar baixa rápida" }).dblclick();
             await quick.waitFor({ state: "hidden" });
             assert.equal(posts.length, count + 1);
-            assert.deepEqual(posts.at(-1), { company: companies[index], body: { forma_pagamento_id: forms[index], valor: index ? 100 : 55,
+            const { id, ...body } = posts.at(-1)!.body;
+            assert.match(String(id), /^[a-f0-9-]{36}$/);
+            if (!index) assert.equal(id, posts.at(-2)!.body.id, "Reenvio mantém o identificador");
+            assert.deepEqual({ company: posts.at(-1)!.company, body }, { company: companies[index], body: { forma_pagamento_id: forms[index], valor: index ? 100 : 55,
                 data: localDateInputValue(), desconto: 0, acrescimo: 0 } });
             assert.equal(await row.getByRole("button", { name: "Baixa rápida", exact: true }).count(), 0);
             assert.match(await row.innerText(), /Pago/);

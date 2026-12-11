@@ -1,3 +1,4 @@
+import { DateInput } from "./components/DateInput";
 import { useMessageBox } from "./hooks/useMessageBox";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AccountSettlements } from "./components/AccountSettlements";
@@ -9,7 +10,7 @@ import { ReportButton } from "./components/ReportButton";
 import { companyRows, toggleCompany } from "./utils/companies";
 import { netAmount, remainingAmount, settlementPrincipal } from "./utils/accounts";
 import { accountFormSnapshot, cloneAccountValues } from "./utils/account-form";
-import { accountColumns, accountOption, bankColumns, bankOption, paymentColumns, paymentOption } from "./utils/combobox-options";
+import { accountColumns, accountOption, bankColumns, bankOption, paymentColumns, paymentLabel, paymentOption } from "./utils/combobox-options";
 import { useModalScrollLock } from "./hooks/useModalScrollLock";
 import { Icon, IconLabel } from "./components/Icon";
 import { baixasResource, pageFromPath, pagePaths, resources } from "./data/resources";
@@ -127,7 +128,6 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
                 </div>
                 <div className="art-footer">
                     <span>Controle simples, rotina mais leve.</span>
-                    <span>01 / 03</span>
                 </div>
             </section>
             <section className="auth-form-side">
@@ -189,6 +189,13 @@ function App({ logout }: { logout: () => void }) {
     const [loadError, setLoadError] = useState("");
     const loadVersion = useRef(0);
     const formVersion = useRef(0);
+    const submissionIds = useRef(new Map<string, string>());
+    function submissionId(endpoint: string, companyId: string) {
+        const key = companyId + endpoint;
+        const id = submissionIds.current.get(key) ?? crypto.randomUUID();
+        submissionIds.current.set(key, id);
+        return id;
+    }
     const selectedCompanies = useMemo(() => companies.filter(item => selectedCompanyIds.includes(item.id)), [companies, selectedCompanyIds]);
     const activeCompanyId = useRef<string | null>(null);
     const [page, setPage] = useState(() => pageFromPath(window.location.pathname));
@@ -226,6 +233,7 @@ function App({ logout }: { logout: () => void }) {
     const cashImport = useRef<DailyCashImportHandle>(null);
     const [createAccountType, setCreateAccountType] = useState<"receber" | "pagar" | undefined>(undefined);
     function setModal(next: typeof modal, tipo?: "receber" | "pagar") {
+        submissionIds.current.clear();
         formVersion.current++;
         initialAccountForm.current = null; accountForm.current = null;
         setPendingSettlements([]); setEditedAmounts(null);
@@ -250,7 +258,7 @@ function App({ logout }: { logout: () => void }) {
         const data = companyRows(lookups, selectedCompanyIds, formCompanyId);
         if (selectedRow && selectedRow.empresa_id === formCompanyId) for (const [key, idField, labelField] of [["pessoas", "pessoa_id", "pessoa_nome"], ["planos", "plano_conta_id", "plano_conta_descricao"], ["bancos", "banco_id", "banco_descricao"], ["formas", "forma_pagamento_id", "forma_pagamento_descricao"], ["lancamentos", "lancamento_id", "descricao"]]) {
             if (selectedRow[idField] && selectedRow[labelField] && !(data[key] || []).some(row => row.id === selectedRow[idField]))
-                data[key] = [...(data[key] || []), { id: selectedRow[idField], nome: selectedRow[labelField], descricao: selectedRow[labelField], empresa_id: formCompanyId }];
+                data[key] = [...(data[key] || []), { id: selectedRow[idField], nome: selectedRow[labelField], descricao: selectedRow[labelField], empresa_id: formCompanyId, ...(key === "formas" ? { banco_id: selectedRow.banco_id, banco_descricao: selectedRow.banco_descricao } : {}) }];
         }
         return data;
     }, [lookups, selectedCompanyIds, formCompanyId, selectedRow]);
@@ -503,13 +511,10 @@ function App({ logout }: { logout: () => void }) {
         const hasMore = result.meta.pagina < result.meta.paginas;
         if (source === "lancamentos") return { options: rows.map(row => accountOption(row)), columns: accountColumns, hasMore };
         if (key === "bancos") return { options: rows.map(bankOption), columns: bankColumns, hasMore };
-        if (key === "formas") return { options: rows.map(row => {
-            const company = companies.find(company => company.id === row.empresa_id);
-            return paymentOption(row, company?.identificador || company?.nome);
-        }), columns: paymentColumns, hasMore };
+        if (key === "formas") return { options: rows.map(row => paymentOption(row)), columns: paymentColumns, hasMore };
         const options: [string, string][] = rows.map(row => [String(descriptions ? String(row.descricao).trim() : row.id), String(row.nome || row.descricao || "Sem descrição")]);
         return { options, hasMore };
-    }, [companies]);
+    }, []);
     const loadFormOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, formCompanyId ? [formCompanyId] : [], formVersion.current), [fetchOptions, formCompanyId]);
     const loadFilterOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, scopeKey ? scopeKey.split(",") : [], formVersion.current), [fetchOptions, scopeKey]);
     const loadValeOptions = useCallback((source: string, query: string, nextPage: number, ids: string[]) =>
@@ -653,6 +658,7 @@ function App({ logout }: { logout: () => void }) {
             const value = form.get(field.name);
             if (field.type === "checkbox") payload[field.name] = value === "on";
             else if (["observacoes", "razao_social", "endereco", "responsavel_nome", "responsavel_cpf", "num_doc", "agencia", "conta", "cpf", "contato"].includes(field.name)) payload[field.name] = String(value || "").trim() || null;
+            else if (resource.key === "formas" && field.name === "descricao") payload.descricao = String(value || "").trim() || null;
             else if (field.name === "competencia" && typeof value === "string") payload[field.name] = competenceDate(value);
             else if ((field.name === "plano_conta_id" || field.name === "pessoa_id") && value === "" && modal === "edit") payload[field.name] = null;
             else if (typeof value === "string" && value !== "")
@@ -690,6 +696,8 @@ function App({ logout }: { logout: () => void }) {
                 !editing && resource.key === "lancamentos" && parcelas > 1
                     ? "/lancamentos/parcelado"
                     : `${settlementEndpoint || resource.endpoint}${editing ? `/${selectedRow.id}` : ""}`;
+            const submissionEndpoint = resource.key === "lancamentos" ? resource.endpoint : endpoint;
+            if (!editing && (resource.key === "lancamentos" || resource.key === "baixas")) payload.id = submissionId(submissionEndpoint, formCompanyId);
             const result = await api(
                 endpoint,
                 {
@@ -712,6 +720,9 @@ function App({ logout }: { logout: () => void }) {
                 formCompanyId,
             );
             if (version !== formVersion.current) return;
+            submissionIds.current.delete(formCompanyId + submissionEndpoint);
+            if (editing && resource.key === "formas") setLookups(previous => ({ ...previous, formas: (previous.formas || []).map(row =>
+                row.id === selectedRow.id && row.empresa_id === formCompanyId ? { ...row, ...payload, banco_descricao: formLookups.bancos?.find(bank => bank.id === (payload.banco_id || row.banco_id))?.descricao || selectedRow.banco_descricao } : row) }));
             notify(
                 editing
                     ? "Alterações salvas."
@@ -748,7 +759,7 @@ function App({ logout }: { logout: () => void }) {
         const version = formVersion.current;
         setBusy(true);
         try {
-            await api("/lancamentos/caixa-diario", { method: "POST", body: JSON.stringify(values) }, formCompanyId);
+            await api("/lancamentos/caixa-diario", { method: "POST", body: JSON.stringify({ ...values, id: submissionId("/lancamentos/caixa-diario", formCompanyId) }) }, formCompanyId);
             if (version !== formVersion.current) return;
             setModal(null); setSelectedRow(null);
             notify("Caixa Diário e baixas gravados.");
@@ -758,7 +769,10 @@ function App({ logout }: { logout: () => void }) {
     }
 
     async function registerLaunchSettlement(account: Row, values: { banco_id?: string; forma_pagamento_id: string; valor: number; data: string; desconto: number; acrescimo: number }) {
-        await api(`/lancamentos/${account.id}/baixar`, { method: "POST", body: JSON.stringify(values) }, String(account.empresa_id));
+        const endpoint = `/lancamentos/${account.id}/baixar`;
+        const companyId = String(account.empresa_id);
+        await api(endpoint, { method: "POST", body: JSON.stringify({ ...values, id: submissionId(endpoint, companyId) }) }, companyId);
+        submissionIds.current.delete(companyId + endpoint);
         await reloadCurrent();
     }
 
@@ -788,7 +802,7 @@ function App({ logout }: { logout: () => void }) {
                 notify("Confira o valor e o saldo disponível para a baixa.", "error"); return;
             }
             setPendingSettlements(rows => [...rows, { id: crypto.randomUUID(), pendente: true, banco_id: String(values.banco_id), forma_pagamento_id: String(values.forma_pagamento_id),
-                forma_pagamento_descricao: (formLookups.formas || []).find(row => row.id === values.forma_pagamento_id)?.descricao,
+                forma_pagamento_descricao: paymentLabel(formLookups.formas?.find(row => row.id === values.forma_pagamento_id)),
                 valor: amount, desconto: discount, acrescimo: surcharge, data: String(values.data), data_recebimento: String(values.data) }]);
             setSettlementOverlay(false);
             return;
@@ -969,11 +983,13 @@ function App({ logout }: { logout: () => void }) {
                         ? "lancamentos"
                         : "formas";
             const record = [...(formLookups[source] || []), ...(lookups[source] || [])].find((item) => item.id === value);
+            if (source === "formas") return paymentLabel(record);
             return String(record?.nome || record?.descricao || "—");
         }
         if (key === "valor" || key === "saldo") return currency(Number(value));
         if (key.startsWith("data_")) return date(value);
         if (typeof value === "boolean") return value ? "Sim" : "Não";
+        if (key === "tipo" && page === "formas") return paymentLabel({ tipo: value });
         if (key === "tipo")
             return (
                 (
@@ -1315,19 +1331,6 @@ function App({ logout }: { logout: () => void }) {
                         <section className={`modal-card ${modal === "daily-cash" ? "account-new-modal daily-cash-modal" : modal === "cash-import" ? "cash-import-modal" : ""} ${modal === "settle" ? "settlement-modal" : ""} ${modal === "details" ? "account-modal" : ""} ${(modal === "create" || modal === "edit") && resource?.key === "lancamentos" ? modal === "edit" ? `account-new-modal account-edit-modal account-edit-${currentAccount?.tipo}` : "account-new-modal" : ""}`} role="dialog" aria-modal="true" aria-label={modal === "cash-import" ? "Importar caixa diário" : modal === "daily-cash" ? "Caixa Diário" : modal === "details" ? "Detalhes das baixas" : "Cadastro"}>
                             <div className="modal-head">
                                 <div>
-                                    <span className="eyebrow muted">
-                                        {modal === "company"
-                                            ? "NOVA EMPRESA"
-                                            : modal === "company-edit"
-                                              ? "EDITAR EMPRESA"
-                                              : modal === "details"
-                                              ? "BAIXAS DA CONTA"
-                                              : modal === "settle"
-                                              ? "BAIXA DA CONTA"
-                                              : modal === "edit"
-                                                ? "EDITAR REGISTRO"
-                                                : modal === "create" && resource?.key === "lancamentos" && selectedRow ? "CLONAR CONTA" : "NOVO CADASTRO"}
-                                    </span>
                                     <h2><IconLabel name={modalIcon} size={20}>
                                         {modal === "cash-import" ? "Importar caixa diário" : modal === "daily-cash" ? "Caixa Diário" : modal === "company"
                                             ? "Cadastre sua empresa"
@@ -1342,7 +1345,7 @@ function App({ logout }: { logout: () => void }) {
                                               : modal === "edit"
                                                 ? `Editar ${resource?.singular}${resource?.key === "lancamentos" && currentAccount?.numero ? " nº " + currentAccount.numero : ""}`
                                                 : resource?.key === "lancamentos" ? `Nova Conta${createAccountType === "receber" ? " a Receber" : createAccountType === "pagar" ? " a Pagar" : ""}`
-                                                : `${resource?.key === "baixas" || resource?.key === "pessoas" ? "Nova" : "Novo"} ${resource?.singular}`}
+                                                : `${["baixas", "pessoas", "formas"].includes(resource?.key || "") ? "Nova" : "Novo"} ${resource?.singular}`}
                                     </IconLabel></h2>
                                 </div>
                                 {(modal === "daily-cash" || modal === "create" && resource?.key === "lancamentos") && <CompanySelect companies={selectedCompanies} visible={companies.length > 1}
@@ -1376,7 +1379,7 @@ function App({ logout }: { logout: () => void }) {
                                     </label>{user?.role === "admin" && <label className="form-field full-field"><IconLabel name="document">CPF/CNPJ</IconLabel> <span className="optional-label">Opcional</span><input name="cnpj" inputMode="numeric" maxLength={14} placeholder="Somente números" pattern="[0-9]{11}([0-9]{3})?" defaultValue={settingsCompany.cnpj || ""} /></label>}
                                     <label className="form-field full-field">
                                         <IconLabel name="calendar">Início da contabilização do caixa</IconLabel> <span className="optional-label">Opcional</span>
-                                        <input name="caixa_data_inicio" type="date" defaultValue={settingsCompany.caixa_data_inicio || ""} />
+                                        <DateInput name="caixa_data_inicio" defaultValue={settingsCompany.caixa_data_inicio || ""} />
                                         <small>O caixa considera somente baixas nesta data ou posteriores. Em branco, considera todo o histórico.</small>
                                     </label>
                                     <label className="form-field full-field"><IconLabel name="wallet">Valor inicial no cadastro de contas</IconLabel>

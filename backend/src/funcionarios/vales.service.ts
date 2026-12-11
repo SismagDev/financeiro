@@ -1,3 +1,4 @@
+import { rotuloForma } from "../formas_pagamento/rotulo";
 import type { PoolClient } from "pg";
 import { pool } from "../db";
 import { listRecords, type ListQuery } from "../resources/list.service";
@@ -22,9 +23,10 @@ const listaVales = {
     source: `SELECT v.id, v.empresa_id, v.funcionario_id, v.forma_pagamento_id, v.descricao, v.valor,
         (v.data_vale AT TIME ZONE 'UTC')::date AS data_vale, v.created_at, v.baixado_em,
         v.baixado_em IS NOT NULL AS baixado, f.nome AS funcionario_nome, f.ativo AS funcionario_ativo,
-        p.descricao AS forma_pagamento, p.ativo AS forma_ativa
+        ${rotuloForma("p")} AS forma_pagamento, p.ativo AS forma_ativa, b.descricao AS banco_descricao
         FROM vales v JOIN funcionarios f ON f.id = v.funcionario_id AND f.empresa_id = v.empresa_id
         LEFT JOIN formas_pagamento p ON p.id = v.forma_pagamento_id AND p.empresa_id = v.empresa_id
+        LEFT JOIN bancos b ON b.id = p.banco_id AND b.empresa_id = p.empresa_id
         WHERE v.empresa_id = ANY($1::uuid[])`,
 };
 

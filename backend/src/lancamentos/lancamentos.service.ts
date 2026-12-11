@@ -6,6 +6,7 @@ import { customInstallmentsSchema, liquidValue, validateLaunchAmounts } from "./
 import { isHistoricalRecord } from "../utils/access-import";
 
 export type LaunchInput = {
+    id?: string;
     observacoes?: string | null;
     num_doc?: string | null;
     descricao: string; valor: number; tipo: "pagar" | "receber";
@@ -71,14 +72,15 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
                 `INSERT INTO lancamentos
                     (empresa_id, descricao, valor, tipo, data_vencimento, pessoa_id, banco_id,
                      grupo_parcelamento_id, numero_parcela, total_parcelas, competencia, plano_conta_id, status, observacoes, num_doc, desconto, acrescimo, id, tipo_caixa_diario_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING id`,
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) ${index === 0 && input.id ? "ON CONFLICT (id, empresa_id) DO NOTHING" : ""} RETURNING id`,
                 [empresaId, input.descricao, amount.toFixed(2), input.tipo, due.toISOString().slice(0, 10),
                     input.pessoa_id ?? null, input.banco_id ?? null, grupoId, grupoId ? index + 1 : null, grupoId ? parcelas : null,
                     `${installmentCompetence(input.competencia ?? input.data_vencimento, index)}T00:00:00Z`,
                     input.plano_conta_id ?? null, input.status === "cancelado" ? "cancelado" : net === 0 ? "pago" : input.status ?? "pendente",
-                    input.observacoes ?? null, input.num_doc ?? null, desconto.toFixed(2), acrescimo.toFixed(2), importId ?? randomUUID(), input.tipo_caixa_diario_id ?? null],
+                    input.observacoes ?? null, input.num_doc ?? null, desconto.toFixed(2), acrescimo.toFixed(2), importId ?? (index === 0 ? input.id : undefined) ?? randomUUID(), input.tipo_caixa_diario_id ?? null],
             );
-            const id = result.rows[0]!.id;
+            if (!result.rows[0]) throw new SettlementError("Conta já registrada. Consulte a listagem antes de continuar.", 409);
+            const id = result.rows[0].id;
             ids.push(id);
             if (input.forma_pagamento_id && net > 0) await createSettlement(client, empresaId,
                 input.tipo === "receber" ? "recebimentos" : "movimentacoes",

@@ -1,3 +1,4 @@
+import { DateInput } from "./DateInput";
 import { useState, type FormEvent } from "react";
 import { BankPaymentFields, type BankPayment } from "./BankPaymentFields";
 import { Combobox } from "./Combobox";
@@ -49,7 +50,7 @@ export function DailyCashForm({ lookups, loadOptions, busy, onSave, onCancel, in
     return <form className="record-form daily-cash-form" onSubmit={submit}>
         <div className="account-create-layout">
             <div className="account-create-main"><div className="form-grid">
-                <label className="form-field full-field"><IconLabel name="calendar">Data</IconLabel><input type="date" required value={date} disabled={busy || lockedIdentity} onChange={event => setDate(event.target.value)} /></label>
+                <label className="form-field full-field"><IconLabel name="calendar">Data</IconLabel><DateInput required value={date} disabled={busy || lockedIdentity} onChange={event => setDate(event.target.value)} /></label>
                 <label className="form-field full-field"><IconLabel name="calendar">Tipo de Caixa</IconLabel><Combobox label="Tipo de Caixa" required source="tiposCaixa" loadOptions={loadOptions} value={type} disabled={busy || lockedIdentity} onChange={setType}
                     options={(lookups.tiposCaixa || []).map(row => [String(row.id), String(row.descricao)])} /></label>
                 <label className="form-field full-field"><IconLabel name="wallet">Valor Total</IconLabel><input type="number" min="0.01" step="0.01" required value={total} disabled={busy} onChange={event => setTotal(event.target.value)} /></label>

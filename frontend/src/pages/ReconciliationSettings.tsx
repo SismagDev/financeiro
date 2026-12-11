@@ -1,3 +1,4 @@
+import { DateInput } from "../components/DateInput";
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
 import { Icon, IconLabel } from '../components/Icon';
@@ -43,7 +44,7 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                 value={localBank} onChange={setLocalBank} disabled={busy} columns={bankColumns} options={dados.bancos.map(bankOption)}
                 placeholder="Não se aplica" emptyLabel="Não se aplica" /></label>
             <label className="form-field"><IconLabel name="card">Adquirente (somente trânsito)</IconLabel><select name="adquirente_id"><option value="">Não se aplica</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
-            <label className="form-field"><IconLabel name="wallet">Saldo de abertura conferido (R$)</IconLabel><input name="abertura" type="number" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Data da abertura</IconLabel><input name="abertura_data" type="date"/></label></div><button className="button button-secondary"><Icon name="save" size={16}/> Criar local</button></fieldset>
+            <label className="form-field"><IconLabel name="wallet">Saldo de abertura conferido (R$)</IconLabel><input name="abertura" type="number" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Data da abertura</IconLabel><DateInput name="abertura_data"/></label></div><button className="button button-secondary"><Icon name="save" size={16}/> Criar local</button></fieldset>
         </form>
         <form onSubmit={e=>void save(e,'/config',()=>({...dados.config,plano_taxas_id:feePlan}),'PUT')}>
             <fieldset className="recon-fieldset" disabled={busy}>
@@ -84,7 +85,7 @@ export function ReconciliationTransfer({dados,request,onChanged,movements}:{dado
         <p>Transfere recursos sem gerar receita ou despesa. Os movimentos selecionados serão vinculados às pontas correspondentes. Sem data de entrada, o destino fica aguardando confirmação.</p>
         {error&&<div className="inline-error" role="alert">{error}</div>}<fieldset disabled={busy} className="recon-fieldset"><div className="form-grid">
             <label className="form-field"><IconLabel name="arrowUp">Origem</IconLabel><Combobox label="Origem da transferência" required value={origem} onChange={setOrigem} options={dados.locais.map(l=>[l.id,l.nome])}/></label><label className="form-field"><IconLabel name="arrowDown">Destino</IconLabel><Combobox label="Destino da transferência" required value={destino} onChange={setDestino} options={dados.locais.filter(l=>l.id!==origem).map(l=>[l.id,l.nome])}/></label>
-            <label className="form-field"><IconLabel name="wallet">Valor (R$)</IconLabel><input required name="valor" type="number" min="0.01" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Saída</IconLabel><input required name="saida" type="date" defaultValue={departureDate}/></label><label className="form-field"><IconLabel name="calendar">Entrada (opcional)</IconLabel><input name="entrada" type="date"/></label><label className="form-field">Histórico<input name="historico" required minLength={3}/></label>
+            <label className="form-field"><IconLabel name="wallet">Valor (R$)</IconLabel><input required name="valor" type="number" min="0.01" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Saída</IconLabel><DateInput required name="saida" defaultValue={departureDate}/></label><label className="form-field"><IconLabel name="calendar">Entrada (opcional)</IconLabel><DateInput name="entrada"/></label><label className="form-field">Histórico<input name="historico" required minLength={3}/></label>
         </div><button className="button button-primary" disabled={!origem||!destino}>Confirmar transferência</button></fieldset>
     </form>;
 }

@@ -1,3 +1,5 @@
+import { paymentColumns, paymentOption } from "../utils/combobox-options";
+import { DateInput } from "../components/DateInput";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Combobox } from "../components/Combobox";
 import { CompanySelect } from "../components/CompanySelect";
@@ -172,8 +174,8 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
                     <Combobox label="Filtrar por funcionário" source="funcionarios" loadOptions={loadFilters} options={employeeOptions}
                         value={filtros.funcionario} onChange={funcionario => changeFilters({ ...filtros, funcionario })} emptyLabel="Todos" placeholder="Todos" />
                 </label>
-                <label className="form-field">Data inicial<input type="date" value={filtros.inicio} onChange={event => changeFilters({ ...filtros, inicio: event.target.value })} /></label>
-                <label className="form-field">Data final<input type="date" value={filtros.fim} onChange={event => changeFilters({ ...filtros, fim: event.target.value })} /></label>
+                <label className="form-field">Data inicial<DateInput value={filtros.inicio} onChange={event => changeFilters({ ...filtros, inicio: event.target.value })} /></label>
+                <label className="form-field">Data final<DateInput value={filtros.fim} onChange={event => changeFilters({ ...filtros, fim: event.target.value })} /></label>
                 <label className="form-field">Situação
                     <select value={filtros.estado} onChange={event => changeFilters({ ...filtros, estado: event.target.value })}>
                         <option value="">Todos</option><option value="false">Pendentes</option><option value="true">Baixados</option>
@@ -219,11 +221,11 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
                             value={employee} onChange={setEmployee} disabled={busy} options={selected ? optionsFor([selected], "funcionario_id", "funcionario_nome") : []} />
                     </label>
                     <label className="form-field full-field"><IconLabel name="document">Descrição</IconLabel><input name="descricao" defaultValue={String(selected?.descricao || "")} maxLength={200} required /></label>
-                    <label className="form-field"><IconLabel name="calendar">Data</IconLabel><input name="data_vale" type="date" defaultValue={editorFields.date} required /></label>
+                    <label className="form-field"><IconLabel name="calendar">Data</IconLabel><DateInput name="data_vale" defaultValue={editorFields.date} required /></label>
                     <label className="form-field"><IconLabel name="wallet">Valor</IconLabel><input name="valor" type="number" step="0.01" min="0.01" max="9999999999.99" defaultValue={String(selected?.valor || "")} required /></label>
                     <label className="form-field full-field"><IconLabel name="card">Forma de pagamento</IconLabel>
-                        <Combobox key={"payment:" + formCompany} label="Forma de pagamento do vale" source="formasAtivas" loadOptions={loadForm}
-                            value={payment} onChange={setPayment} disabled={busy} options={selected ? optionsFor([selected], "forma_pagamento_id", "forma_pagamento") : []} />
+                        <Combobox key={"payment:" + formCompany} label="Forma de pagamento do vale" columns={paymentColumns} source="formasAtivas" loadOptions={loadForm}
+                            value={payment} onChange={setPayment} disabled={busy} options={selected?.forma_pagamento_id ? [paymentOption({ id: selected.forma_pagamento_id, descricao: selected.forma_pagamento, banco_descricao: selected.banco_descricao })] : []} />
                     </label>
                 </div>
                 {formError && <p className="inline-error" role="alert">{formError}</p>}

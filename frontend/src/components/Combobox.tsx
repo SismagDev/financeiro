@@ -160,7 +160,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
                 aria-activedescendant={open && matches[active] ? id + "-option-" + active : undefined}
                 autoComplete="off" placeholder={placeholder} disabled={disabled} required={required}
                 maxLength={maxLength} value={query ?? selectedLabel}
-                onFocus={() => { setOpen(true); setRequestedPage(1); setActive(-1); }} onKeyDown={keyboard}
+                onFocus={() => { setOpen(true); setRequestedPage(1); setActive(-1); }} onClick={() => setOpen(true)} onKeyDown={keyboard}
                 onChange={event => {
                     setQuery(event.target.value); setRequestedPage(1); setOpen(true); setActive(-1);
                     // Apenas valores livres podem ser enviados sem escolher uma sugestão.

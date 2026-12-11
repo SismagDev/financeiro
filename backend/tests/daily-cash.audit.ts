@@ -64,6 +64,10 @@ async function run() {
         assert.equal((await request(`/planos-contas/${account.plano_conta_id}`, "DELETE")).status, 409);
         assert.equal((await request(`/tipos-caixa-diario/${type.body.id}`, "DELETE")).status, 409);
         const unused = await request("/tipos-caixa-diario", "POST", { descricao: "Excluir" }); assert.equal((await request(`/tipos-caixa-diario/${unused.body.id}`, "DELETE")).status, 204);
+        const operation = { ...input, id: randomUUID() };
+        assert.equal((await request("/lancamentos/caixa-diario", "POST", operation)).status, 201);
+        assert.equal((await request("/lancamentos/caixa-diario", "POST", operation)).status, 409);
+        assert.equal(Number((await request("/lancamentos/" + operation.id)).body.data.quantidade_baixas), 2);
         console.log("PASS fluxo básico: CRUD, conta/baixas, data, saldo, plano único e proteção de vínculos");
 
         const before = Number((await client.query("SELECT count(*) AS total FROM lancamentos WHERE empresa_id=$1", [company])).rows[0].total);

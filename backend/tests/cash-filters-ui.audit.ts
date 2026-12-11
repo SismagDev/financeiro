@@ -48,14 +48,14 @@ async function run() {
         await page.getByText('Página 2 de 2', { exact: true }).waitFor();
         assert.equal(calls.at(-1)!.get('ultima_pagina'), 'true');
         assert.match(await page.locator('.summary-card').nth(1).locator('strong').innerText(), /35,00/);
-        await page.getByLabel('Data final', { exact: true }).fill('2025-01-31');
-        await page.waitForRequest(request => request.url().includes('data_final=2025-01-31'));
+        await Promise.all([page.waitForRequest(request => request.url().includes('data_final=2025-01-31')),
+            page.getByLabel('Data final', { exact: true }).fill('2025-01-31')]);
         await page.getByRole('combobox', { name: 'Filtrar por banco', exact: true }).click();
         await page.getByRole('option', { name: 'Banco teste', exact: true }).click();
         await page.getByText('Página 1 de 1', { exact: true }).waitFor();
         await page.getByRole('combobox', { name: 'Filtrar por forma de pagamento', exact: true }).click();
-        await page.getByRole('option', { name: 'Pix teste', exact: true }).click();
-        await page.waitForRequest(request => request.url().includes(`forma_pagamento_id=${form}`));
+        await Promise.all([page.waitForRequest(request => request.url().includes(`forma_pagamento_id=${form}`)),
+            page.getByRole('option', { name: 'Pix teste', exact: true }).click()]);
         await page.getByRole('combobox', { name: 'Natureza do movimento', exact: true }).click();
         await page.getByRole('option', { name: 'Saídas', exact: true }).click();
         await page.getByText('Nenhuma movimentação no período', { exact: true }).waitFor();
@@ -65,10 +65,10 @@ async function run() {
         await page.getByText('Página 2 de 3', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Contas', exact: true }).click(); await open();
         await page.getByText('Página 3 de 3', { exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Descrição', exact: true }).click();
-        await page.waitForRequest(request => request.url().includes('ordem=descricao') && request.url().includes('direcao=asc'));
-        await page.getByRole('button', { name: 'Descrição ↑', exact: true }).click();
-        await page.waitForRequest(request => request.url().includes('ordem=descricao') && request.url().includes('direcao=desc'));
+        await Promise.all([page.waitForRequest(request => request.url().includes('ordem=descricao') && request.url().includes('direcao=asc')),
+            page.getByRole('button', { name: 'Descrição', exact: true }).click()]);
+        await Promise.all([page.waitForRequest(request => request.url().includes('ordem=descricao') && request.url().includes('direcao=desc')),
+            page.getByRole('button', { name: 'Descrição ↑', exact: true }).click()]);
         await page.locator('.cash-input').fill('100');
         assert.match(await page.locator('.summary-main strong').innerText(), /223,00/);
         await page.setViewportSize({ width: 390, height: 844 });

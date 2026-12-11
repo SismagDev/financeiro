@@ -68,7 +68,10 @@ async function run() {
         await modal.getByRole("option", { name: "Empresa segunda", exact: true }).click();
         await modal.getByRole("combobox", { name: "Dinheiro da filial 1", exact: true }).click();
         assert.equal(await modal.getByRole("option").filter({ hasText: "Banco teste" }).count(), 0);
-        await modal.getByRole("option", { name: /Forma segunda.*Banco segundo/ }).click();
+        const secondPayment = modal.getByRole("option", { name: "Forma segunda", exact: true });
+        await secondPayment.waitFor();
+        assert.deepEqual((await secondPayment.locator("span").allTextContents()).slice(1), ["Banco segundo", "Forma segunda"]);
+        await secondPayment.click();
         await modal.getByRole("combobox", { name: "Empresa da filial 1", exact: true }).click();
         await modal.getByRole("option", { name: "Empresa teste", exact: true }).click();
         assert.equal(await modal.getByRole("combobox", { name: "Dinheiro da filial 1", exact: true }).inputValue(), "");

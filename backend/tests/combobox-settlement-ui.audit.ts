@@ -9,10 +9,13 @@ async function run() {
         const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
         page.setDefaultTimeout(10000);
         const company = randomUUID(), bank = randomUUID(), accountId = randomUUID();
+        const branch = "01 - Norte", bankName = "Banco teste - Matriz";
+        const longPayment = "Forma 02 · Cartão - Convênio empresarial com parcelamento";
         const account = { id: accountId, empresa_id: company, numero: 1, descricao: "Conta teste", tipo: "pagar", valor: 100,
             desconto: 20, acrescimo: 0, saldo: 80, status: "pendente", quantidade_baixas: 0, data_vencimento: "2026-11-13", competencia: "2026-11-01" };
+        const listedAccount = { ...account, id: randomUUID(), pessoa_nome: "Cláudia S. - Filial", descricao: "Compra · material - lote 02", tipo: "receber" };
         const forms = Array.from({ length: 35 }, (_, index) => ({ id: randomUUID(), empresa_id: company, banco_id: bank,
-            descricao: `Forma ${String(index + 1).padStart(2, "0")}`, banco_descricao: "Banco teste", ativo: true }));
+            descricao: index === 1 ? longPayment : `Forma ${String(index + 1).padStart(2, "0")}`, banco_descricao: bankName, ativo: true }));
         const posts: Record<string, number>[] = [], errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         await page.route("**/*", async route => {
@@ -20,15 +23,16 @@ async function run() {
             if (request.resourceType() === "document") return route.continue();
             const list = (data: unknown[]) => route.fulfill({ json: { data, meta: { total: data.length, pagina: 1, paginas: 1 } } });
             if (path === "/auth/me") return route.fulfill({ json: { data: { id: "combo-audit", nome: "Teste", role: "comum" } } });
-            if (path === "/empresas") return list([{ id: company, nome: "Empresa teste", perfil: "comum", licenca_status: "ativa", avisar_contas_vencidas: false }]);
+            if (path === "/empresas") return list([{ id: company, nome: "Empresa teste", identificador: branch, perfil: "comum", licenca_status: "ativa", avisar_contas_vencidas: false }]);
             if (path === `/lancamentos/${accountId}/baixar`) {
                 const body = request.postDataJSON(); posts.push(body);
                 account.saldo = Math.round((account.saldo - body.valor - body.desconto + body.acrescimo) * 100) / 100;
                 return route.fulfill({ json: { id: randomUUID() } });
             }
             if (path === `/lancamentos/${accountId}`) return route.fulfill({ json: { data: account } });
-            if (path === "/lancamentos") return url.searchParams.has("resumo") ? route.fulfill({ json: { data: { overdue: 0, overdueRows: [] } } }) : list([account]);
-            if (path === "/bancos") return list([{ id: bank, empresa_id: company, descricao: "Banco teste" }]);
+            if (path === "/lancamentos") return url.searchParams.has("resumo") ? route.fulfill({ json: { data: { overdue: 0, overdueRows: [] } } })
+                : list(url.searchParams.has("opcoes") ? [account, listedAccount] : [account]);
+            if (path === "/bancos") return list([{ id: bank, empresa_id: company, descricao: bankName }]);
             if (path === "/formas-pagamento") return list(forms.filter(form => form.descricao.toLowerCase().includes((url.searchParams.get("busca") || "").toLowerCase())));
             if (["/recebimentos", "/movimentacoes", "/pessoas", "/planos-contas", "/caixa"].includes(path)) return list([]);
             return route.continue();
@@ -52,6 +56,10 @@ async function run() {
         await filter.click();
         const outsideList = page.locator(".combobox-results");
         await outsideList.getByRole("option", { name: "Forma 35", exact: true }).waitFor();
+        const headers = outsideList.locator(".combobox-column-heading > span");
+        assert.deepEqual(await headers.allTextContents(), ["Filial", "Banco", "Forma de pagamento"]);
+        const longOption = outsideList.getByRole("option", { name: longPayment, exact: true });
+        assert.deepEqual(await longOption.locator("span").allTextContents(), [branch, bankName, longPayment]);
         assert.ok((await bounds(outsideList)).height > 210, "A lista deve mostrar mais linhas que o limite antigo.");
         for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 640 }]) {
             await page.setViewportSize(viewport);
@@ -61,6 +69,11 @@ async function run() {
             });
             const listBox = await bounds(outsideList), control = await filter.boundingBox();
             assert.ok(control && listBox.y + listBox.height < control.y, "Perto do rodapé a lista deve abrir para cima.");
+            const headerBoxes = await Promise.all((await headers.all()).map(header => header.boundingBox()));
+            const cellBoxes = await Promise.all((await longOption.locator("span").all()).map(cell => cell.boundingBox()));
+            assert.ok(headerBoxes.every((header, index) => header && cellBoxes[index] && Math.abs(header.x - cellBoxes[index]!.x) <= 1),
+                "Os dados devem começar na mesma coluna do cabeçalho.");
+            assert.ok(cellBoxes[2]!.width > cellBoxes[1]!.width, "A forma de pagamento precisa de mais espaço que o banco.");
         }
         for (let i = 0; i < 25; i++) await filter.press("ArrowDown");
         const active = outsideList.locator(".active");
@@ -76,7 +89,7 @@ async function run() {
         await row.getByRole("button", { name: "Baixa", exact: true }).click();
         const dialog = page.getByRole("dialog");
         await dialog.getByRole("combobox", { name: "Banco", exact: true }).fill("Banco");
-        await dialog.getByRole("option", { name: "Banco teste", exact: true }).click();
+        await dialog.getByRole("option", { name: bankName, exact: true }).click();
         const payment = dialog.getByRole("combobox", { name: "Forma de pagamento", exact: true });
         await payment.click();
         const list = dialog.locator(".combobox-results");
@@ -131,8 +144,20 @@ async function run() {
         assert.equal(posts[0].acrescimo, 15.35);
         assert.equal(posts[0].desconto, 0);
         assert.equal(account.saldo, 0);
+        await page.goto(url.replace(/lancamentos$/, "baixas"));
+        await page.getByRole("button", { name: "Nova baixa", exact: true }).tap();
+        const linkedAccount = page.getByRole("combobox", { name: "Cliente ou descrição da conta", exact: true });
+        await linkedAccount.tap();
+        const combinedLabel = `${listedAccount.pessoa_nome} · ${listedAccount.descricao} · Recebimento`;
+        const accountResult = page.getByRole("option", { name: combinedLabel, exact: true });
+        await accountResult.waitFor();
+        assert.deepEqual(await accountResult.locator("span").allTextContents(), [listedAccount.pessoa_nome, listedAccount.descricao, "Recebimento"]);
+        await bounds(page.locator(".combobox-results"));
+        await accountResult.tap();
+        assert.equal(await linkedAccount.inputValue(), combinedLabel);
+        assert.equal(await page.locator('input[name="lancamento_id"]').inputValue(), listedAccount.id);
         assert.deepEqual(errors, []);
-        console.log("PASS: combobox sobrepõe modal, respeita margens/rodapé, amplia linhas e preserva busca, toque, teclado e fechamento em desktop/mobile/zoom; baixa calcula e envia acréscimo uma única vez.");
+        console.log("PASS: colunas de pagamentos e contas, seleção em Nova baixa, margens, busca, toque, teclado, zoom e preservação do fluxo de baixa.");
     } finally { await browser.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

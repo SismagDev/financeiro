@@ -25,6 +25,8 @@ const paths: Record<string, ReactNode> = {
   chevron: <path d="m7 10 5 5 5-5"/>,
   logout: <><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></>,
   menu: <><path d="M4 6h16M4 12h16M4 18h16"/></>,
+  maximize: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>,
+  minimize: <path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>,
   list: <path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/>,
   bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
   dots: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,

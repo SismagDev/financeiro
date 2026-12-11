@@ -3,7 +3,8 @@ import { SearchInput } from "../components/SearchInput";
 import { Combobox } from "../components/Combobox";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "../components/Icon";
-import type { OptionLoader, User } from "../types";
+import type { ComboboxColumn, OptionLoader, User } from "../types";
+import { optionWithColumns } from "../utils/combobox-options";
 
 type AdminUser = {
     id: string;
@@ -43,10 +44,11 @@ export function AdminPage({ user, request, onLogout }: Props) {
     const [userSearch, setUserSearch] = useState("");
     const [companySearch, setCompanySearch] = useState("");
     const [error, setError] = useState("");
+    const userColumns: ComboboxColumn[] = [{ label: "Usuário", weight: 1 }, { label: "E-mail", weight: 1.7 }];
     const loadUserOptions = useCallback<OptionLoader>(async (_source, query) => {
         const result = await request("/admin/users?" + new URLSearchParams({ opcoes: "true", busca: query }));
         return { options: (result.data as AdminUser[]).filter(item => item.role !== "admin" && !companyUsers.some(linked => linked.id === item.id))
-            .map(item => [item.id, item.nome + " · " + item.email]), hasMore: false };
+            .map(item => optionWithColumns(item.id, [item.nome, item.email])), hasMore: false };
     }, [request, companyUsers]);
     const load = useCallback(async () => {
         const [usersResult, companiesResult] = await Promise.all([
@@ -464,9 +466,9 @@ export function AdminPage({ user, request, onLogout }: Props) {
                         <b>Usuários vinculados</b>
                         <div className="admin-link-user">
                             <Combobox key={companyId} label="Vincular usuário" placeholder="Vincular usuário" value={linkUserId} onChange={setLinkUserId}
-                                source="usuarios" loadOptions={loadUserOptions}
+                                source="usuarios" loadOptions={loadUserOptions} columns={userColumns}
                                 options={users.filter(item => item.role !== "admin" && !companyUsers.some(linked => linked.id === item.id))
-                                    .map(item => [item.id, item.nome + " · " + item.email])} />
+                                    .map(item => optionWithColumns(item.id, [item.nome, item.email]))} />
                             <button
                                 className="button button-primary"
                                 onClick={() => void linkUser()}

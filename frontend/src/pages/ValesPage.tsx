@@ -7,7 +7,7 @@ import { Pagination } from "../components/Pagination";
 import { SearchInput } from "../components/SearchInput";
 import { useMessageBox } from "../hooks/useMessageBox";
 import type { Company, ListMeta, OptionLoader, Row } from "../types";
-import { localDateInputValue } from "../utils/dates";
+import { dateInputValue, localDateInputValue } from "../utils/dates";
 import { printReport, reportDate, reportMoney } from "../utils/reports";
 import "./ValesPage.css";
 
@@ -34,7 +34,7 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
     const [busy, setBusy] = useState(false);
     const [selected, setSelected] = useState<Row | null>(null);
     const [createId, setCreateId] = useState("");
-    const [editorVersion, setEditorVersion] = useState(0);
+    const [editorFields, setEditorFields] = useState({ version: 0, date: "" });
     const [formCompany, setFormCompany] = useState(companies[0]?.id || "");
     const [employee, setEmployee] = useState("");
     const [payment, setPayment] = useState("");
@@ -80,7 +80,8 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
         setFormCompany(String(row?.empresa_id ?? currentCompany ?? ""));
         setEmployee(String(row?.funcionario_id ?? ""));
         setPayment(String(row?.forma_pagamento_id ?? ""));
-        setEditorVersion(value => value + 1);
+        const date = row ? dateInputValue(row.data_vale) : localDateInputValue();
+        setEditorFields(current => ({ version: current.version + 1, date }));
         editor.current?.showModal();
     }
 
@@ -210,7 +211,7 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
                 <button type="button" className="icon-button" aria-label="Fechar cadastro" disabled={busy} onClick={() => void closeEditor()}><Icon name="close" /></button>
             </div>
             <form className="record-form" onSubmit={save}>
-                <div className="form-grid" key={editorVersion}>
+                <div className="form-grid" key={editorFields.version}>
                     <CompanySelect companies={companies} visible={companies.length > 1} form value={formCompany} disabled={busy || Boolean(selected)}
                         onChange={id => { setFormCompany(id); setEmployee(""); setPayment(""); }} />
                     <label className="form-field full-field"><IconLabel name="badge">Funcionário</IconLabel>
@@ -218,7 +219,7 @@ export function ValesPage({ companies, employees, request, loadOptions, onEmploy
                             value={employee} onChange={setEmployee} disabled={busy} options={selected ? optionsFor([selected], "funcionario_id", "funcionario_nome") : []} />
                     </label>
                     <label className="form-field full-field"><IconLabel name="document">Descrição</IconLabel><input name="descricao" defaultValue={String(selected?.descricao || "")} maxLength={200} required /></label>
-                    <label className="form-field"><IconLabel name="calendar">Data</IconLabel><input name="data_vale" type="date" defaultValue={String(selected?.data_vale || localDateInputValue())} required /></label>
+                    <label className="form-field"><IconLabel name="calendar">Data</IconLabel><input name="data_vale" type="date" defaultValue={editorFields.date} required /></label>
                     <label className="form-field"><IconLabel name="wallet">Valor</IconLabel><input name="valor" type="number" step="0.01" min="0.01" max="9999999999.99" defaultValue={String(selected?.valor || "")} required /></label>
                     <label className="form-field full-field"><IconLabel name="card">Forma de pagamento</IconLabel>
                         <Combobox key={"payment:" + formCompany} label="Forma de pagamento do vale" source="formasAtivas" loadOptions={loadForm}

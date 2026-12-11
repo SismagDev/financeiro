@@ -3,6 +3,7 @@ import { Combobox } from "./Combobox";
 import { DailyCashForm, type DailyCashValues } from "./DailyCashForm";
 import { Icon, IconLabel } from "./Icon";
 import type { Company, OptionLoader, Row } from "../types";
+import { bankColumns, bankOption, paymentColumns, paymentOption } from "../utils/combobox-options";
 import "./DailyCashImport.css";
 
 const columns = [["Rec_Dinheiro", "Dinheiro"], ["Rec_Cartão", "Cartão"], ["Rec_Banco", "Banco/Pix"], ["Rec_Outros", "Outros"]] as const;
@@ -109,6 +110,11 @@ function DailyCashImportStage({ companies, companyId, request, busy, onBusy, onC
     const loader = (data: Lookup): OptionLoader => async (source, query) => {
         const key = source.startsWith("formasBanco:") ? "formas" : source as keyof Lookup;
         const rows = (data[key] || []).filter(row => (!source.startsWith("formasBanco:") || row.banco_id === source.slice(12)) && String(row.descricao).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+        if (key === "bancos") return { options: rows.map(bankOption), columns: bankColumns, hasMore: false };
+        if (key === "formas") return { options: rows.map(row => {
+            const company = companies.find(item => item.id === row.empresa_id);
+            return paymentOption(row, company?.identificador || company?.nome, String(data.bancos.find(bank => bank.id === row.banco_id)?.descricao || ""));
+        }), columns: paymentColumns, hasMore: false };
         return { options: rows.map(row => [String(row.id), String(row.descricao)]), hasMore: false };
     };
     function updateMapping(filial: string, mapping: Mapping) {
@@ -139,7 +145,8 @@ function DailyCashImportStage({ companies, companyId, request, busy, onBusy, onC
             <p>{filename} · {analysis.dias.length} dias no período · {analysis.anteriores} registros anteriores ignorados.</p>
             {analysis.filiais.map(filial => {
                 const mapping = mappings[filial] || emptyMapping(), data = lookups[mapping.empresa_id];
-                const forms = data?.formas.slice().sort((a,b) => String(a.descricao).localeCompare(String(b.descricao), "pt-BR") || String(data.bancos.find(bank => bank.id === a.banco_id)?.descricao).localeCompare(String(data.bancos.find(bank => bank.id === b.banco_id)?.descricao), "pt-BR")).map(form => [String(form.id), String(form.descricao)] as [string, string]) || [];
+                const forms = data?.formas.slice().sort((a,b) => String(a.descricao).localeCompare(String(b.descricao), "pt-BR") || String(data.bancos.find(bank => bank.id === a.banco_id)?.descricao).localeCompare(String(data.bancos.find(bank => bank.id === b.banco_id)?.descricao), "pt-BR"))
+                    .map(form => paymentOption(form, filial, String(data.bancos.find(bank => bank.id === form.banco_id)?.descricao || ""))) || [];
                 return <fieldset key={filial} disabled={locked}><legend>Filial {filial}</legend><div className="form-grid cash-import-mapping">
                     <label className="form-field">Empresa<Combobox label={`Empresa da filial ${filial}`} disabled={locked} value={mapping.empresa_id} options={companies.map(company => [company.id, company.nome])} onChange={id => {
                         updateMapping(filial, emptyMapping(id));
@@ -150,7 +157,7 @@ function DailyCashImportStage({ companies, companyId, request, busy, onBusy, onC
                         });
                     }} /></label>
                     <label className="form-field">Tipo de caixa<Combobox label={`Tipo da filial ${filial}`} disabled={locked || !data} value={mapping.tipo_caixa_diario_id} options={data?.tiposCaixa.map(row => [String(row.id), String(row.descricao)]) || []} onChange={id => updateMapping(filial, { ...mapping, tipo_caixa_diario_id: id })} /></label>
-                    {analysis.dias.some(day => day.filial === filial && !day.historico) && columns.map(([column, label]) => <label key={column} className="form-field">{label}<Combobox label={`${label} da filial ${filial}`} twoColumns optionDetails={Object.fromEntries((data?.formas || []).map(form => [String(form.id), String(data?.bancos.find(bank => bank.id === form.banco_id)?.descricao || "Sem banco")]))} disabled={locked || !data} value={mapping.formas[column]} options={forms.filter(([id]) => id === mapping.formas[column] || !Object.values(mapping.formas).includes(id))}
+                    {analysis.dias.some(day => day.filial === filial && !day.historico) && columns.map(([column, label]) => <label key={column} className="form-field">{label}<Combobox label={`${label} da filial ${filial}`} columns={paymentColumns} disabled={locked || !data} value={mapping.formas[column]} options={forms.filter(([id]) => id === mapping.formas[column] || !Object.values(mapping.formas).includes(id))}
                         onChange={id => updateMapping(filial, { ...mapping, formas: { ...mapping.formas, [column]: id } })} /></label>)}
                 </div></fieldset>;
             })}

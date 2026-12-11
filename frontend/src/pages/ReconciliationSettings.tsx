@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
 import { Icon, IconLabel } from '../components/Icon';
+import { bankColumns, bankOption } from '../utils/combobox-options';
+import { localDateInputValue } from '../utils/dates';
 import { AcquirerTransitHelp, ReconciliationHelp } from './ReconciliationHelp';
 import { bankLabel, type Config, type Dados, type Request } from './conciliacao-types';
 export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;request:Request;onChanged:()=>Promise<void>}) {
     const [error,setError]=useState(''),[busy,setBusy]=useState(false),[config,setConfig]=useState(JSON.stringify(dados.config,null,2));
     const [acquirer,setAcquirer]=useState('');
+    const [localBank, setLocalBank] = useState('');
     const [feePlan,setFeePlan]=useState(dados.config.plano_taxas_id ?? '');
     async function save(e:FormEvent<HTMLFormElement>,path:string,body:(f:FormData)=>object,method='POST') {
         e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');
@@ -16,6 +19,7 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                 setFeePlan(result.plano_taxas_id ?? '');
             }
             await onChanged();form.reset();
+            if (path === '/locais') setLocalBank('');
         } catch(e){setError((e as Error).message);}finally{setBusy(false);}
     }
     const chosen=dados.adquirentes.find(a=>a.id===acquirer);
@@ -35,7 +39,9 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
         </form>
         <form onSubmit={e=>void save(e,'/locais',f=>({nome:f.get('nome'),tipo:f.get('tipo'),...(f.get('banco_id')?{banco_id:f.get('banco_id')}:{}),...(f.get('adquirente_id')?{adquirente_id:f.get('adquirente_id')}:{}),...(f.get('abertura')!==''?{abertura_centavos:Math.round(Number(f.get('abertura'))*100),abertura_data:f.get('abertura_data')}:{})}))}>
             <fieldset disabled={busy} className="recon-fieldset"><ReconciliationHelp title="Local de recursos"><AcquirerTransitHelp/></ReconciliationHelp><div className="form-grid"><label className="form-field">Nome<input name="nome" required/></label><label className="form-field">Tipo<select name="tipo"><option value="banco">Banco</option><option value="fisico">Caixa físico</option><option value="adquirente">Trânsito da adquirente</option></select></label>
-            <label className="form-field"><IconLabel name="bank">Banco (somente local bancário)</IconLabel><select name="banco_id"><option value="">Não se aplica</option>{dados.bancos.map(b=><option key={b.id} value={b.id}>{bankLabel(b)}</option>)}</select></label>
+            <label className="form-field"><IconLabel name="bank">Banco (somente local bancário)</IconLabel><Combobox name="banco_id" label="Banco (somente local bancário)"
+                value={localBank} onChange={setLocalBank} disabled={busy} columns={bankColumns} options={dados.bancos.map(bankOption)}
+                placeholder="Não se aplica" emptyLabel="Não se aplica" /></label>
             <label className="form-field"><IconLabel name="card">Adquirente (somente trânsito)</IconLabel><select name="adquirente_id"><option value="">Não se aplica</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
             <label className="form-field"><IconLabel name="wallet">Saldo de abertura conferido (R$)</IconLabel><input name="abertura" type="number" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Data da abertura</IconLabel><input name="abertura_data" type="date"/></label></div><button className="button button-secondary"><Icon name="save" size={16}/> Criar local</button></fieldset>
         </form>
@@ -73,11 +79,12 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
 }
 export function ReconciliationTransfer({dados,request,onChanged,movements}:{dados:Dados;request:Request;onChanged:()=>Promise<void>;movements:string[]}) {
     const [origem,setOrigem]=useState(''),[destino,setDestino]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+    const [departureDate] = useState(localDateInputValue);
     return <form className="record-form" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setBusy(true);setError('');void request('/transferencias',{origem_id:origem,destino_id:destino,valor_centavos:Math.round(Number(f.get('valor'))*100),saida:f.get('saida'),...(f.get('entrada')?{entrada:f.get('entrada')}:{}),historico:f.get('historico'),movimentos:movements}).then(onChanged).catch(e=>setError((e as Error).message)).finally(()=>setBusy(false));}}>
         <p>Transfere recursos sem gerar receita ou despesa. Os movimentos selecionados serão vinculados às pontas correspondentes. Sem data de entrada, o destino fica aguardando confirmação.</p>
         {error&&<div className="inline-error" role="alert">{error}</div>}<fieldset disabled={busy} className="recon-fieldset"><div className="form-grid">
             <label className="form-field"><IconLabel name="arrowUp">Origem</IconLabel><Combobox label="Origem da transferência" required value={origem} onChange={setOrigem} options={dados.locais.map(l=>[l.id,l.nome])}/></label><label className="form-field"><IconLabel name="arrowDown">Destino</IconLabel><Combobox label="Destino da transferência" required value={destino} onChange={setDestino} options={dados.locais.filter(l=>l.id!==origem).map(l=>[l.id,l.nome])}/></label>
-            <label className="form-field"><IconLabel name="wallet">Valor (R$)</IconLabel><input required name="valor" type="number" min="0.01" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Saída</IconLabel><input required name="saida" type="date"/></label><label className="form-field"><IconLabel name="calendar">Entrada (opcional)</IconLabel><input name="entrada" type="date"/></label><label className="form-field">Histórico<input name="historico" required minLength={3}/></label>
+            <label className="form-field"><IconLabel name="wallet">Valor (R$)</IconLabel><input required name="valor" type="number" min="0.01" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Saída</IconLabel><input required name="saida" type="date" defaultValue={departureDate}/></label><label className="form-field"><IconLabel name="calendar">Entrada (opcional)</IconLabel><input name="entrada" type="date"/></label><label className="form-field">Histórico<input name="historico" required minLength={3}/></label>
         </div><button className="button button-primary" disabled={!origem||!destino}>Confirmar transferência</button></fieldset>
     </form>;
 }

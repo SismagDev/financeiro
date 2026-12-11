@@ -19,7 +19,7 @@ export function BoletoReader({ onApply }: { onApply: (valor: number | null, venc
         }
     }
 
-    return <details className="value-adjustments full-field">
+    return <details className="boleto-reader value-adjustments full-field">
         <summary>Ler linha digitável ou código de barras</summary>
         <div className="record-form">
             <label className="form-field">Linha digitável ou código de barras

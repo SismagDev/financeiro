@@ -5,12 +5,11 @@ import { ContextHelp } from "./ContextHelp";
 import { Icon, IconLabel } from "./Icon";
 import { ClientSearch } from "./ClientSearch";
 import { competenceLabel, dateInputValue, localDateInputValue } from "../utils/dates";
-import type { Field, OptionLoader, Row } from "../types";
+import type { ComboboxOption, Field, OptionLoader, Row } from "../types";
 import { AccountValueInput } from "./AccountValue";
 import { useMessageBox } from "../hooks/useMessageBox";
 import { BankPaymentFields } from "./BankPaymentFields";
-import { BoletoReader } from "./BoletoReader";
-import { bankAccountLabel } from '../utils/banks';
+import { accountColumns, accountOption, bankColumns, bankOption } from "../utils/combobox-options";
 
 type Props = { companyId?: string; initialValueMode?: "total" | "parcela"; fields: Field[]; selectedRow: Row | null; lookups: Record<string, Row[]>; editing: boolean; fixedType?: "pagar" | "receber"; children?: ReactNode; onCreatePerson?: (values: Row) => Promise<Row>; loadOptions?: OptionLoader; onReady?: (form: HTMLFormElement) => void; onValueChange?: (values: Row) => void };
 function PersonRoles({ selectedRow }: Pick<Props, "selectedRow">) {
@@ -25,11 +24,13 @@ function PersonRoles({ selectedRow }: Pick<Props, "selectedRow">) {
     </fieldset>;
 }
 function SelectField({ field, selectedRow, lookups, editing, loadOptions }: Omit<Props, "fields"> & { field: Field }) {
-    const options: [string, string][] = field.options || (lookups[field.source || ""] || []).map(item => [String(item.id),
-        field.source === "lancamentos"
-            ? [item.pessoa_nome || lookups.pessoas?.find(person => person.id === item.pessoa_id)?.nome, item.descricao, item.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ")
-            : field.source === 'bancos' ? bankAccountLabel(item) : String(item.nome || item.descricao || "Sem descrição")]);
-    return <Combobox name={field.name} label={field.label} required={field.required}
+    const columns = field.source === "lancamentos" ? accountColumns : field.source === "bancos" ? bankColumns : undefined;
+    const options: ComboboxOption[] = field.options || (lookups[field.source || ""] || []).map(item => {
+        if (field.source === "lancamentos") return accountOption(item, item.pessoa_nome || lookups.pessoas?.find(person => person.id === item.pessoa_id)?.nome);
+        if (field.source === "bancos") return bankOption(item);
+        return [String(item.id), String(item.nome || item.descricao || "Sem descrição")];
+    });
+    return <Combobox name={field.name} label={field.label} required={field.required} columns={columns}
           source={field.source} loadOptions={loadOptions}
         disabled={editing && field.name === "lancamento_id"} defaultValue={String(selectedRow?.[field.name] ?? (field.options?.some(([value]) => value === "ambos") ? "ambos" : ""))} options={options}
         filterOption={field.source === "lancamentos" ? (id, query) => {
@@ -37,12 +38,25 @@ function SelectField({ field, selectedRow, lookups, editing, loadOptions }: Omit
             return Boolean(account && matchesAccount(account, query, lookups.pessoas || []));
         } : undefined} />;
 }
-function InputField({ field, selectedRow }: Pick<Props, "selectedRow"> & { field: Field }) { const isInstallment = field.name === "parcelas"; const isNumber = field.type === "number"; return <><input name={field.name} type={field.type || "text"} required={field.required} step={isInstallment ? "1" : isNumber ? "0.01" : undefined} min={isInstallment ? "1" : isNumber ? "0.01" : undefined} max={isInstallment ? "60" : undefined} maxLength={isNumber || field.type === "date" ? undefined : field.maxLength || 200} defaultValue={field.type === "date" ? dateInputValue(selectedRow?.[field.name]) : String(selectedRow?.[field.name] ?? (isInstallment ? "1" : ""))} placeholder={isInstallment ? "1" : isNumber ? "0,00" : field.type === "date" ? "" : `Informe ${field.label.toLowerCase()}`} />{isInstallment && <small className="field-hint">1 para à vista. No parcelamento simples, o intervalo padrão é de 30 dias.</small>}</>; }
+function InputField({ field, selectedRow, defaultDate = "" }: Pick<Props, "selectedRow"> & { field: Field; defaultDate?: string }) {
+    const isInstallment = field.name === "parcelas";
+    const isNumber = field.type === "number";
+    const defaultValue = field.type === "date" ? dateInputValue(selectedRow?.[field.name]) || defaultDate
+        : String(selectedRow?.[field.name] ?? (isInstallment ? "1" : ""));
+    return <>
+        <input name={field.name} type={field.type || "text"} required={field.required}
+            step={isInstallment ? "1" : isNumber ? "0.01" : undefined} min={isInstallment ? "1" : isNumber ? "0.01" : undefined}
+            max={isInstallment ? "60" : undefined} maxLength={isNumber || field.type === "date" ? undefined : field.maxLength || 200}
+            defaultValue={defaultValue} placeholder={isInstallment ? "1" : isNumber ? "0,00" : field.type === "date" ? "" : `Informe ${field.label.toLowerCase()}`} />
+        {isInstallment && <small className="field-hint">1 para à vista. No parcelamento simples, o intervalo padrão é de 30 dias.</small>}
+    </>;
+}
 export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedType, children, onCreatePerson, companyId, initialValueMode = "total", loadOptions, onReady, onValueChange }: Props) {
     const grid = useRef<HTMLDivElement>(null);
     useEffect(() => { const form = grid.current?.closest("form"); if (form) onReady?.(form); }, [onReady]);
     const launch = fields.some((field) => field.name === "parcelas");
     const settlement = fields.some(field => field.name === "lancamento_id");
+    const [settlementDate] = useState(() => settlement && !editing ? localDateInputValue() : "");
     const isLancamento = launch && !editing;
     const documentField = fields.find(field => field.name === "num_doc");
     const dependentRow = selectedRow?.empresa_id && selectedRow.empresa_id !== companyId ? null : selectedRow;
@@ -111,7 +125,8 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
                     const description = String(row.descricao || "").trim();
                     return [description.toLocaleLowerCase("pt-BR"), description] as const;
                 })).values()).filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR")).map(text => [text, text])} />
-            : field.type === "select" ? <SelectField key={field.source ? companyId : field.name} field={field} selectedRow={field.source ? dependentRow : selectedRow} lookups={lookups} editing={editing} loadOptions={loadOptions} /> : <InputField field={field} selectedRow={selectedRow} />}</label>;
+            : field.type === "select" ? <SelectField key={field.source ? companyId : field.name} field={field} selectedRow={field.source ? dependentRow : selectedRow} lookups={lookups} editing={editing} loadOptions={loadOptions} />
+            : <InputField field={field} selectedRow={selectedRow} defaultDate={field.name === "data_baixa" ? settlementDate : undefined} />}</label>;
         if (launch && field.name === "descricao" && documentField) return <div className="account-reference-fields full-field" key={field.name}>
             {formField}
             <label className="form-field">{documentField.label}<InputField field={documentField} selectedRow={selectedRow} /></label>
@@ -125,11 +140,7 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
     </>;
     return <>{messageBox}<div className="account-create-layout">
         {hasEdits && <input type="hidden" name="parcelas_personalizadas" value={JSON.stringify(preview.map(row => ({ valor: Number(row.valor), data_vencimento: row.vencimento })))} />}
-        <div className="account-create-main">
-            {accountType === "pagar" && <BoletoReader key={companyId} onApply={(valor, vencimento) => changeGeneration(() => {
-                if (valor !== null) { setMode("total"); setAmounts({ valor: valor.toFixed(2) }); }
-                if (vencimento) { setDue(vencimento); setCompetence(competenceLabel(vencimento)); }
-            })} />}
+        <div className={`account-create-main${accountType === "pagar" ? " account-create-payable" : ""}`}>
             {formFields}{children}
         </div>
         <aside className="account-installment-panel" aria-label="Valores">

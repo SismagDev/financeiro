@@ -652,6 +652,9 @@
 .topbar-actions {
     gap: 16px;
 }
+.fullscreen-toggle {
+    flex-shrink: 0;
+}
 .today-label {
     display: flex;
     align-items: center;

@@ -3,6 +3,7 @@ import { BankPaymentFields } from "./BankPaymentFields";
 import { Icon, IconLabel } from "./Icon";
 import type { OptionLoader, Row } from "../types";
 import { liquidSettlementValue } from "../utils/accounts";
+import { localDateInputValue } from "../utils/dates";
 
 type Props = {
     account: Row; banks: Row[]; paymentForms: Row[]; remaining: number; busy: boolean;
@@ -12,6 +13,7 @@ type Props = {
 };
 export function SettlementForm({ account, banks, paymentForms, remaining, busy, formatValue, onSubmit, onCancel, loadOptions }: Props) {
     const [base, setBase] = useState(remaining.toFixed(2));
+    const [date] = useState(localDateInputValue);
     const [modifier, setModifier] = useState("none");
     const [modifierValue, setModifierValue] = useState("0");
     const discount = modifier === "desconto" ? modifierValue : "0";
@@ -31,7 +33,7 @@ export function SettlementForm({ account, banks, paymentForms, remaining, busy, 
                 <input type="number" min="0.01" step="0.01" required value={base} onChange={event => setBase(event.target.value)} />
             </label>
             <label className="form-field"><IconLabel name="calendar">Data</IconLabel>
-                <input name="data" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
+                <input name="data" type="date" defaultValue={date} />
             </label>
             <label className="form-field"><IconLabel name="arrows">Modificador</IconLabel>
                 <select aria-label="Modificador" value={modifier} onChange={event => { setModifier(event.target.value); setModifierValue("0"); }}>

@@ -9,7 +9,7 @@ import { ReportButton } from "./components/ReportButton";
 import { companyRows, toggleCompany } from "./utils/companies";
 import { netAmount, remainingAmount, settlementPrincipal } from "./utils/accounts";
 import { accountFormSnapshot, cloneAccountValues } from "./utils/account-form";
-import { bankAccountLabel } from './utils/banks';
+import { accountColumns, accountOption, bankColumns, bankOption, paymentColumns, paymentOption } from "./utils/combobox-options";
 import { useModalScrollLock } from "./hooks/useModalScrollLock";
 import { Icon, IconLabel } from "./components/Icon";
 import { baixasResource, pageFromPath, pagePaths, resources } from "./data/resources";
@@ -272,6 +272,17 @@ function App({ logout }: { logout: () => void }) {
         try { localStorage.setItem("fluxo-zoom", String(zoom)); } catch { /* Mantém o zoom da sessão sem armazenamento. */ }
         return () => { document.documentElement.style.removeProperty("--app-zoom"); };
     }, [zoom]);
+    const fullscreenAvailable = document.fullscreenEnabled
+        && typeof document.documentElement.requestFullscreen === "function"
+        && typeof document.exitFullscreen === "function";
+    const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+    const fullscreenLabel = isFullscreen ? "Sair da tela cheia" : "Tela cheia";
+    useEffect(() => {
+        if (!fullscreenAvailable) return;
+        const updateFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+        document.addEventListener("fullscreenchange", updateFullscreen);
+        return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+    }, [fullscreenAvailable]);
     const [lancamentoFilters, setLancamentoFilters] = useState<{
         formaPagamento: string;
         mostrarEmAberto: boolean;
@@ -488,11 +499,17 @@ function App({ logout }: { logout: () => void }) {
         const result = await api(endpoint + "?" + params, {}, ids[0]);
         if (version !== formVersion.current) throw new Error("A empresa ou o formulário foi alterado.");
         setLookups(previous => ({ ...previous, [key]: Array.from(new Map([...(previous[key] || []), ...result.data].map(row => [String(row.empresa_id) + ":" + row.id, row])).values()) }));
-        const options: [string, string][] = result.data.map((row: Row) => [String(descriptions ? String(row.descricao).trim() : row.id),
-            source === "lancamentos" ? [row.pessoa_nome, row.descricao, row.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ") : key === 'bancos' ? bankAccountLabel(row) : String(row.nome || row.descricao || "Sem descrição")]);
-        return { options, hasMore: result.meta.pagina < result.meta.paginas,
-            details: key === "formas" ? Object.fromEntries(result.data.map((row: Row) => [String(row.id), String(row.banco_descricao || "Sem banco")])) : undefined };
-    }, []);
+        const rows: Row[] = result.data;
+        const hasMore = result.meta.pagina < result.meta.paginas;
+        if (source === "lancamentos") return { options: rows.map(row => accountOption(row)), columns: accountColumns, hasMore };
+        if (key === "bancos") return { options: rows.map(bankOption), columns: bankColumns, hasMore };
+        if (key === "formas") return { options: rows.map(row => {
+            const company = companies.find(company => company.id === row.empresa_id);
+            return paymentOption(row, company?.identificador || company?.nome);
+        }), columns: paymentColumns, hasMore };
+        const options: [string, string][] = rows.map(row => [String(descriptions ? String(row.descricao).trim() : row.id), String(row.nome || row.descricao || "Sem descrição")]);
+        return { options, hasMore };
+    }, [companies]);
     const loadFormOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, formCompanyId ? [formCompanyId] : [], formVersion.current), [fetchOptions, formCompanyId]);
     const loadFilterOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, scopeKey ? scopeKey.split(",") : [], formVersion.current), [fetchOptions, scopeKey]);
     const loadValeOptions = useCallback((source: string, query: string, nextPage: number, ids: string[]) =>
@@ -516,6 +533,15 @@ function App({ logout }: { logout: () => void }) {
         setToast({ message, type });
         window.setTimeout(() => setToast(null), 3200);
     };
+
+    async function toggleFullscreen() {
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.documentElement.requestFullscreen();
+        } catch {
+            notify("Não foi possível alternar a tela cheia.", "error");
+        }
+    }
 
     async function onLogin(nextUser: User) {
         broadcastSessionChange();
@@ -1090,6 +1116,12 @@ function App({ logout }: { logout: () => void }) {
                                 <output aria-live="polite">{zoom}%</output>
                                 <button type="button" aria-label="Aumentar zoom" title="Aumentar zoom" disabled={zoom >= 120} onClick={() => setZoom(value => Math.min(120, value + 10))}>+</button>
                             </div>
+                            {fullscreenAvailable && (
+                                <button type="button" className="icon-button fullscreen-toggle" aria-label={fullscreenLabel}
+                                    title={fullscreenLabel} onClick={() => void toggleFullscreen()}>
+                                    <Icon name={isFullscreen ? "minimize" : "maximize"} />
+                                </button>
+                            )}
                             <span className="today-label">
                                 <Icon name="calendar" size={16} />
                                 {new Intl.DateTimeFormat("pt-BR", {

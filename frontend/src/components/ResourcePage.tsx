@@ -451,7 +451,6 @@ export function ResourcePage({
                                             quickSettlement && quickSettlement.row.id === row.id && quickSettlement.row.empresa_id === row.empresa_id ?
                                                 <div className="quick-settlement" ref={quickRoot} key={String(row.id)} style={{ "--quick-top": `${mobileActionPosition.top}px`, "--quick-left": `${mobileActionPosition.left}px` } as import("react").CSSProperties}>
                                                     <Combobox label="Forma de pagamento da baixa rápida" required disabled={busy}
-                                                        twoColumns optionDetails={Object.fromEntries(paymentForms.map(item => [String(item.id), String(item.banco_descricao || "Sem banco")]))}
                                                         value={quickSettlement.paymentForm} source="formasAtivas"
                                                         loadOptions={quickOptions}
                                                         options={paymentForms.filter(item => item.ativo !== false && item.empresa_id === row.empresa_id)

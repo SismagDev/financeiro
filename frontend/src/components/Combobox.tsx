@@ -1,9 +1,9 @@
 import { Icon } from "./Icon";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { OptionLoader } from "../types";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import type { ComboboxColumn, ComboboxOption, OptionLoader } from "../types";
 
 type Props = {
-    options: [string, string][];
+    options: ComboboxOption[];
     name?: string;
     value?: string;
     defaultValue?: string;
@@ -19,12 +19,11 @@ type Props = {
     emptyLabel?: string;
     source?: string;
     loadOptions?: OptionLoader;
-    optionDetails?: Record<string, string>;
-    twoColumns?: boolean;
+    columns?: ComboboxColumn[];
 };
 
 export function Combobox({ options, name, value, defaultValue = "", onChange, required, disabled,
-    allowCustom, placeholder = "Selecione uma opção", label, maxLength, onCreate, filterOption, emptyLabel = "Não selecionado", source, loadOptions, optionDetails, twoColumns }: Props) {
+    allowCustom, placeholder = "Selecione uma opção", label, maxLength, onCreate, filterOption, emptyLabel = "Não selecionado", source, loadOptions, columns }: Props) {
     const id = useId();
     const input = useRef<HTMLInputElement>(null);
     const root = useRef<HTMLDivElement>(null);
@@ -33,12 +32,14 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
     const [query, setQuery] = useState<string | null>(null);
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
-    const [remote, setRemote] = useState<{ key: string; options: [string, string][]; page: number; hasMore: boolean; details?: Record<string, string> } | null>(null);
+    const [remote, setRemote] = useState<{ key: string; options: ComboboxOption[]; page: number; hasMore: boolean; columns?: ComboboxColumn[] } | null>(null);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
     const [requestedPage, setRequestedPage] = useState(1);
     const remoteKey = JSON.stringify([source, query ?? ""]);
+    const optionColumns = columns ?? remote?.columns;
+    const columnCount = optionColumns?.length ?? 0;
     useLayoutEffect(() => {
         const list = results.current, control = input.current;
         if (!open || disabled || !list || !control) return;
@@ -52,7 +53,8 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             const top = (viewport?.offsetTop ?? 0) + 16;
             const right = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 16;
             const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 24;
-            const width = Math.min(Math.max(rect.width, twoColumns ? 300 * scale : 0), Math.max(0, right - left));
+            const columnWidth = columnCount * 150 * scale;
+            const width = Math.min(Math.max(rect.width, columnWidth), Math.max(0, right - left));
             list.style.width = `${width / scale}px`;
             const below = Math.max(0, bottom - rect.bottom - 5);
             const above = Math.max(0, rect.top - top - 5);
@@ -60,7 +62,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             const upwards = below < desired && above > below;
             const height = Math.min(desired, upwards ? above : below);
             list.style.maxHeight = `${height / scale}px`;
-            list.style.left = `${Math.max(left, Math.min(twoColumns ? rect.right - width : rect.left, right - width)) / scale}px`;
+            list.style.left = `${Math.max(left, Math.min(rect.left, right - width)) / scale}px`;
             list.style.top = `${Math.max(top, Math.min(upwards ? rect.top - 5 - Math.min(height, (list.scrollHeight + 2) * scale) : rect.bottom + 5, bottom - height)) / scale}px`;
         };
         position();
@@ -81,7 +83,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             window.visualViewport?.removeEventListener("scroll", position);
             list.hidePopover();
         };
-    }, [open, disabled, twoColumns]);
+    }, [open, disabled, columnCount]);
     useLayoutEffect(() => {
         const list = results.current, option = list?.querySelector<HTMLElement>(".active");
         if (!list || !option) return;
@@ -97,9 +99,11 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             setPending(true); setError("");
             void loadOptions(source, query ?? "", requestedPage).then(result => {
                 if (!active) return;
-                setRemote(previous => ({ key: remoteKey, page: requestedPage, hasMore: result.hasMore,
-                    details: { ...(requestedPage > 1 && previous?.key === remoteKey ? previous.details : {}), ...result.details },
-                    options: Array.from(new Map([...(requestedPage > 1 && previous?.key === remoteKey ? previous.options : []), ...result.options]).entries()) }));
+                setRemote(previous => {
+                    const prior = requestedPage > 1 && previous?.key === remoteKey ? previous.options : [];
+                    const optionsById = new Map([...prior, ...result.options].map(option => [option[0], option]));
+                    return { key: remoteKey, page: requestedPage, hasMore: result.hasMore, columns: result.columns, options: [...optionsById.values()] };
+                });
             }).catch(error => { if (active) setError(error instanceof Error ? error.message : "Não foi possível carregar opções."); })
                 .finally(() => { if (active) setPending(false); });
         }, 200);
@@ -126,8 +130,10 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
     const loadingOptions = pending || Boolean(source && loadOptions && remote?.key !== remoteKey && !error);
     const selectedLabel = [...options, ...(remote?.options || [])].find(([key]) => key === current)?.[1]
         ?? (allowCustom || !current ? current : "Opção não localizada");
-    const matches = available.filter(([key, text]) => source && loadOptions ? true : filterOption ? filterOption(key, query ?? "") :
-        text.toLocaleLowerCase("pt-BR").includes((query ?? "").trim().toLocaleLowerCase("pt-BR")));
+    const search = (query ?? "").trim().toLocaleLowerCase("pt-BR");
+    const matches = available.filter(([key, text, cells]) => source && loadOptions ? true : filterOption ? filterOption(key, query ?? "") :
+        [text, ...(cells ?? [])].some(part => part.toLocaleLowerCase("pt-BR").includes(search)));
+    const columnStyle = optionColumns ? { "--combobox-columns": optionColumns.map(column => `minmax(0, ${column.weight}fr)`).join(" ") } as CSSProperties : undefined;
     function change(next: string) { setSelected(next); onChange?.(next); }
     function choose(next: string) {
         input.current?.setCustomValidity(""); input.current?.focus();
@@ -166,12 +172,21 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             <button type="button" className="combobox-toggle" aria-label={"Abrir opções: " + (label || placeholder)} disabled={disabled}
                 onClick={() => { input.current?.focus(); setQuery(null); setOpen(!open); }}><Icon name="chevron" size={23} /></button>
         </div>
-        {open && !disabled && <div ref={results} popover="manual" className="combobox-results">
+        {open && !disabled && <div ref={results} popover="manual" className="combobox-results" style={columnStyle}>
+            {optionColumns && matches.some(([, , cells]) => cells) && <div className="combobox-column-row combobox-column-heading" aria-hidden="true">
+                {optionColumns.map(column => <span key={column.label}>{column.label}</span>)}
+            </div>}
             <div id={id + "-results"} role="listbox" aria-label={label || placeholder}>
                 {!required && <button type="button" role="option" aria-selected={!current} onClick={() => choose("")}>{emptyLabel}</button>}
-                {matches.map(([key, text], index) => <button type="button" role="option" aria-selected={current === key}
-                    className={[index === active ? "active" : "", twoColumns ? "combobox-two-columns" : ""].filter(Boolean).join(" ")} id={id + "-option-" + index} key={key}
-                    onClick={() => choose(key)}>{twoColumns ? <><span title={text}>{text}</span><small title={remote?.details?.[key] ?? optionDetails?.[key] ?? "Sem banco"}>{remote?.details?.[key] ?? optionDetails?.[key] ?? "Sem banco"}</small></> : text}</button>)}
+                {matches.map(([key, text, cells], index) => {
+                    const row = optionColumns && cells ? optionColumns.map((column, index) => ({ label: column.label, value: cells[index] || "—" })) : undefined;
+                    return <button type="button" role="option" aria-selected={current === key}
+                        aria-label={row ? text : undefined} aria-description={row?.map(cell => `${cell.label}: ${cell.value}`).join(" · ")}
+                        className={[index === active ? "active" : "", row ? "combobox-column-row" : ""].filter(Boolean).join(" ")}
+                        id={id + "-option-" + index} key={key} onClick={() => choose(key)}>
+                        {row ? row.map(cell => <span key={cell.label}>{cell.value}</span>) : text}
+                    </button>;
+                })}
             </div>
             {loadingOptions && <span role="status">Carregando...</span>}
             {error && <button type="button" onClick={() => setRetry(value => value + 1)}>{error} Tentar novamente</button>}

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Combobox } from '../components/Combobox';
 import { Icon, IconLabel } from '../components/Icon';
+import { bankColumns, bankOption } from '../utils/combobox-options';
 import { ReconciliationHelp } from './ReconciliationHelp';
-import { bankLabel, date, type Dados, type Attachment, type Mapping, type Preview, type Request } from './conciliacao-types';
+import { date, type Dados, type Attachment, type Mapping, type Preview, type Request } from './conciliacao-types';
 
 const bankFields=[['data','Data'],['descricao','Histórico'],['valor','Valor'],['credito','Crédito'],['debito','Débito'],['identificador','Identificador'],['documento','Documento'],['saldo','Saldo']];
 const cardFields=[['data','Data da venda'],['bruto','Bruto'],['atualizado','Bruto atualizado'],['liquido','Líquido'],['mdr','MDR em dinheiro'],['antecipacao','Antecipação em dinheiro'],['outras','Outras taxas'],['taxas','Total das taxas'],['identificador','ID da transação'],['nsu','NSU'],['autorizacao','Autorização'],['status','Status'],['bandeira','Bandeira'],['modalidade','Modalidade'],['parcelas','Parcelas'],['estabelecimento','Estabelecimento'],['prevista','Data prevista do repasse'],['lote','Lote']];
@@ -31,7 +32,7 @@ export function ReconciliationAttachments({dados,request,attachments,onChanged,o
         <fieldset disabled={busy||done} className="recon-fieldset"><div className="form-grid">
             <label className="form-field">Categoria<select value={category} onChange={e=>{setCategory(e.target.value);setFormat(e.target.value==='banco'?'ofx':'csv');invalidate();}}><option value="banco">Extratos bancários</option><option value="cartao">Relatórios de adquirentes</option></select></label>
             <label className="form-field">Formato<select value={format} onChange={e=>{setFormat(e.target.value);invalidate();}}>{category==='banco'?<option value="ofx">OFX (SGML ou XML)</option>:<option value="rede">Rede — layout de vendas descrito</option>}<option value="csv">CSV com mapeamento</option></select></label>
-            {category==='banco'?<label className="form-field full-field"><IconLabel name="bank">Conta bancária</IconLabel><Combobox label="Conta do extrato" required value={bank} onChange={v=>{setBank(v);invalidate();}} options={dados.bancos.filter(b=>b.agencia&&b.conta).map(b=>[b.id,bankLabel(b)])}/></label>:<label className="form-field full-field"><IconLabel name="card">Adquirente</IconLabel><Combobox label="Adquirente do relatório" required value={acquirer} onChange={v=>{setAcquirer(v);invalidate();}} options={dados.adquirentes.map(a=>[a.id,a.nome])}/></label>}
+            {category==='banco'?<label className="form-field full-field"><IconLabel name="bank">Conta bancária</IconLabel><Combobox label="Conta do extrato" required value={bank} onChange={v=>{setBank(v);invalidate();}} columns={bankColumns} options={dados.bancos.filter(b=>b.agencia&&b.conta).map(bankOption)}/></label>:<label className="form-field full-field"><IconLabel name="card">Adquirente</IconLabel><Combobox label="Adquirente do relatório" required value={acquirer} onChange={v=>{setAcquirer(v);invalidate();}} options={dados.adquirentes.map(a=>[a.id,a.nome])}/></label>}
             <label className="form-field full-field"><IconLabel name="document">Arquivo (até 5 MB)</IconLabel><input type="file" accept={format==='ofx'?'.ofx':'.csv'} required onChange={e=>{
                 invalidate();setFile(null);setResolutions({});const f=e.target.files?.[0];if(!f)return;
                 if(f.size>5*1024*1024){setError('O arquivo deve ter até 5 MB');return;}

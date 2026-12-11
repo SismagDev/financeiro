@@ -9,6 +9,7 @@ export type Report = {
     context: string[];
     columns: { label: string; money?: boolean; nowrap?: boolean }[];
     rows: Cell[][];
+    balances?: [string, number][];
 };
 
 export const reportMoney = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -19,7 +20,9 @@ const labels = (...names: string[]) => names.map(label => ({ label }));
 const values = (...names: string[]) => names.map(label => ({ label, money: true }));
 
 export function buildReport(kind: ReportKind, rows: Row[], companies: Company[], query: URLSearchParams, synthetic: boolean): Report {
-    const companyName = (id: Row[string]) => companies.find(item => item.id === id)?.nome || caption(id);
+    const companyName = (id: Row[string]) => companies.find(item => item.id === id)?.nome ?? "";
+    const paymentLabel = (row: Row) => caption(row.forma_pagamento_descricao || row.forma_pagamento);
+    const institutionLabel = (row: Row) => caption(row.instituicao || row.banco_descricao);
     const start = reportDate(query.get("data_inicial"));
     const end = reportDate(query.get("data_final"));
     const period = start && end ? `De ${start} a ${end}` : start ? `A partir de ${start}` : end ? `Até ${end}` : "Todas as datas";
@@ -37,9 +40,9 @@ export function buildReport(kind: ReportKind, rows: Row[], companies: Company[],
         return {
             title: type === "pagar" ? "Listagem de Contas a Pagar" : type === "receber" ? "Listagem de Contas a Receber" : "Listagem de Contas",
             context,
-            columns: [...labels("Empresa", "Tipo"), { label: "Vencimento", nowrap: true }, ...labels("Pessoa", "Descrição", "Documento", "Plano de contas"), { label: "Competência", nowrap: true }, ...labels("Situação"), ...values("Valor líquido", "Saldo")],
+            columns: [...labels("Empresa", "Tipo"), { label: "Vencimento", nowrap: true }, ...labels("Pessoa", "Descrição", "Documento", "Instituição", "Plano de contas"), { label: "Competência", nowrap: true }, ...labels("Situação"), ...values("Valor líquido", "Saldo")],
             rows: rows.map(row => [companyName(row.empresa_id), row.tipo === "receber" ? "A receber" : "A pagar", reportDate(row.data_vencimento),
-                caption(row.pessoa_nome), caption(row.descricao), caption(row.num_doc), caption(row.plano_conta_descricao), competenceLabel(row.competencia),
+                caption(row.pessoa_nome), caption(row.descricao), caption(row.num_doc), institutionLabel(row), caption(row.plano_conta_descricao), competenceLabel(row.competencia),
                 statuses[caption(row.status)] || caption(row.status), netAmount(row), amount(row.saldo)]),
         };
     }
@@ -49,20 +52,20 @@ export function buildReport(kind: ReportKind, rows: Row[], companies: Company[],
         context,
         columns: [...labels("Empresa"), { label: "Data", nowrap: true }, ...labels("Tipo", "Pessoa", "Descrição", "Forma de pagamento", "Instituição"), ...values("Valor")],
         rows: rows.map(row => [companyName(row.empresa_id), reportDate(row.data_baixa), caption(row.natureza), caption(row.pessoa_nome),
-            caption(row.descricao), caption(row.forma_pagamento_descricao), caption(row.banco_descricao), amount(row.valor)]),
+            caption(row.descricao), paymentLabel(row), institutionLabel(row), amount(row.valor)]),
     };
 
     if (!synthetic) return {
         title: "Gestão de Caixa — analítico",
         context,
-        columns: [...labels("Empresa"), { label: "Data", nowrap: true }, ...labels("Tipo", "Descrição", "Forma de pagamento", "Instituição"), ...values("Movimento", "Saldo antes", "Saldo depois")],
-        rows: rows.map(row => [companyName(row.empresa_id), reportDate(row.data), caption(row.tipo), caption(row.descricao),
-            caption(row.forma_pagamento), caption(row.instituicao), amount(row.valor), amount(row.saldo_antes), amount(row.saldo_depois)]),
+        columns: [...labels("Empresa"), { label: "Data", nowrap: true }, ...labels("Tipo", "Pessoa", "Descrição", "Forma de pagamento", "Instituição"), ...values("Movimento", "Saldo antes", "Saldo depois")],
+        rows: rows.map(row => [companyName(row.empresa_id), reportDate(row.data), caption(row.tipo), caption(row.pessoa_nome), caption(row.descricao),
+            paymentLabel(row), institutionLabel(row), amount(row.valor), amount(row.saldo_antes), amount(row.saldo_depois)]),
     };
 
     const groups = new Map<string, { labels: string[]; entries: number; exits: number }>();
     for (const row of rows) {
-        const groupLabels = [companyName(row.empresa_id), caption(row.instituicao) || "Sem instituição", caption(row.forma_pagamento) || "Sem forma"];
+        const groupLabels = [companyName(row.empresa_id), institutionLabel(row) || "Sem instituição", paymentLabel(row) || "Sem forma"];
         const key = JSON.stringify([row.empresa_id, ...groupLabels.slice(1)]);
         const group = groups.get(key) ?? { labels: groupLabels, entries: 0, exits: 0 };
         const cents = Math.round(amount(row.valor) * 100);
@@ -92,7 +95,8 @@ export function reportCsv(report: Report) {
         const safe = typeof value === "string" && /^(?:[\t\r\n]|\s*[=+@-])/.test(content) ? "'" + content : content;
         return '"' + safe.replaceAll('"', '""') + '"';
     }
-    return [report.columns.map(column => column.label), ...report.rows]
+    const balances = report.balances ? [[], ...report.balances] : [];
+    return [report.columns.map(column => column.label), ...report.rows, ...balances]
         .map(row => row.map(quote).join(";")).join("\r\n");
 }
 

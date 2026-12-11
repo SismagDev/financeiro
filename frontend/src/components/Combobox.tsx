@@ -124,7 +124,8 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
     const current = value ?? selected;
     const available = source && loadOptions ? (remote?.key === remoteKey ? remote.options : []) : options;
     const loadingOptions = pending || Boolean(source && loadOptions && remote?.key !== remoteKey && !error);
-    const selectedLabel = [...options, ...(remote?.options || [])].find(([key]) => key === current)?.[1] ?? current;
+    const selectedLabel = [...options, ...(remote?.options || [])].find(([key]) => key === current)?.[1]
+        ?? (allowCustom || !current ? current : "Opção não localizada");
     const matches = available.filter(([key, text]) => source && loadOptions ? true : filterOption ? filterOption(key, query ?? "") :
         text.toLocaleLowerCase("pt-BR").includes((query ?? "").trim().toLocaleLowerCase("pt-BR")));
     function change(next: string) { setSelected(next); onChange?.(next); }

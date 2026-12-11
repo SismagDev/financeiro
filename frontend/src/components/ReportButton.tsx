@@ -50,8 +50,11 @@ export function ReportButton({ kind, path, companies, initial = 0, request }: Pr
 
     const report = result ? buildReport(kind, result.data, companies, params, synthetic) : null;
     if (report && kind === "caixa") {
-        report.context.push(`Saldo inicial ${reportMoney(Number(result?.saldo_inicial || 0) + Number(result?.saldo_anterior || 0))}`,
-            `Saldo final ${reportMoney(Number(result?.saldo_atual || 0))}`);
+        report.balances = [
+            ["Saldo inicial", Number(result?.saldo_inicial || 0) + Number(result?.saldo_anterior || 0)],
+            ["Saldo final", Number(result?.saldo_atual || 0)],
+        ];
+        report.context.push(...report.balances.map(([label, value]) => `${label} ${reportMoney(value)}`));
     }
 
     return <>

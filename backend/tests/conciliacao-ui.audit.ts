@@ -7,6 +7,7 @@ async function run(){
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),companies=[randomUUID(),randomUUID()],banks=[randomUUID(),randomUUID()],movement=randomUUID(),settlement=randomUUID(),nextMovement=randomUUID(),nextSettlement=randomUUID();
   const cardMovement=randomUUID(),cardIds=[randomUUID(),randomUUID()];
+  const attachmentAuthor=randomUUID(),missingAuthor=randomUUID();
   const cardCandidates=cardIds.map((id,i)=>({id,adquirente:'Rede',estabelecimento:'loja-rede',data:'2026-10-10',prevista:'2026-10-12',bandeira:'Visa',modalidade:'Débito',lote:'1234',disponivel:i?3900:5800}));
   const linked=new Set<string>();let cardLinked=false,failCardLink=true;const writes:{path:string;company:string|undefined;body:unknown}[]=[],errors:string[]=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -22,6 +23,10 @@ async function run(){
     if(r.method()!=='GET'){const body=r.postDataJSON();writes.push({path:p,company,body});if(p==='/conciliacao/vinculos'){if(body.alocacoes.some((a:{cartao_id?:string})=>a.cartao_id))cardLinked=true;else body.alocacoes.forEach((a:{movimento_id:string})=>linked.add(a.movimento_id));}return route.fulfill({json:{quantidade:1}});}
     if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[cardCandidates[0],{...cardCandidates[0],id:'outro-recebivel',data:'2026-10-01',estabelecimento:'outro-estabelecimento'}].reverse().map((c,i)=>({...c,status:'aprovada',bruto_centavos:i?'4000':'6000',liquido_centavos:String(c.disponivel),mdr_centavos:i?'100':'200',antecipacao_centavos:null,taxas_centavos:i?'100':'200',taxas_contabilizadas:'0',alocado:'0',revisao:false,alertas:[],situacao:'Aguardando depósito',conferencia_contratual:'Não verificada',dados:{ID:c.id}}))});
     if(p==='/conciliacao/cartoes/resumo')return route.fulfill({json:{liquido:'9700',observado_conciliado:cardLinked?'9700':'0',aguardando_deposito:cardLinked?0:2,taxas:'300',taxas_contabilizadas:'0',divergencias:0}});
+    if(p==='/conciliacao/anexos')return route.fulfill({json:[
+     {id:'extrato',nome:'extrato.ofx',categoria:'banco',created_at:'2026-10-10',usuario_id:attachmentAuthor,usuario_nome:'Operadora de teste',registros:1,novos:1,existentes:0,banco:'Itaú',metadados:{}},
+     {id:'legado',nome:'legado.ofx',categoria:'banco',created_at:'2026-10-01',usuario_id:missingAuthor,usuario_nome:null,registros:1,novos:1,existentes:0,banco:'Itaú',metadados:{}},
+    ]});
     if(p==='/conciliacao/dados')return route.fulfill({json:{bancos:banks.map((id,i)=>({id,descricao:'Itaú',agencia:i?'1234':'4840',conta:i?'567890':'273082'})),formas:[],planos:[],locais:[],adquirentes:[],config:{dias_tolerancia:3,tolerancia_centavos:1,confirmar_lote:false,mapeamentos:{},contratos:[]},ultima_operacao:null}});
     if(p==='/conciliacao/'&&u.searchParams.get('modo')==='cartoes')return route.fulfill({json:{movimentos:cardLinked||company===companies[1]?[]:[{id:cardMovement,empresa_id:companies[0],banco_id:banks[0],descricao:'Crédito recebido',data:'2026-10-12',valor_centavos:'9700',disponivel:'9700',revisao:false,bruto:{FITID:'repasse'},ignorado_motivo:null}],financeiros:[],sugestoes:{},sugestoes_cartoes:{[cardMovement]:[{id:cardIds.join(','),cartoes:cardCandidates,valor_centavos:9700,pontos:80,confianca:'Possível correspondência',motivos:['Mesmo banco e líquido agrupado','Histórico não identifica a adquirente'],busca_limitada:false}]},indicadores:{total:1,conciliados:cardLinked?1:0,pendentes:cardLinked?0:1,pendente_centavos:cardLinked?'0':'9700',revisao:0}}});
     if(p==='/conciliacao/'){
@@ -162,7 +167,11 @@ async function run(){
   await page.getByText(/Trânsito: 100 − 3 − 97 = 0/).waitFor();assert.equal(writes.length,2);
   await page.getByRole('button',{name:'Fechar',exact:true}).click();
   await page.getByRole('button',{name:'Gerenciar anexos'}).click();
-  await page.getByRole('dialog',{name:/Gerenciar anexos — Empresa 1/}).waitFor();
+  const attachmentDialog=page.getByRole('dialog',{name:/Gerenciar anexos — Empresa 1/});
+  await attachmentDialog.getByText(/Enviado por Operadora de teste/).waitFor();
+  await attachmentDialog.getByText(/Enviado por usuário indisponível/).waitFor();
+  const attachmentText=await attachmentDialog.innerText();
+  assert.ok(!attachmentText.includes(attachmentAuthor)&&!attachmentText.includes(missingAuthor),'anexos exibem o nome ou a indicação de usuário indisponível');
   assert.equal(await page.getByRole('dialog').getByLabel('Empresa').count(),0);
   await page.getByRole('button',{name:'Fechar',exact:true}).click();
   linked.clear();

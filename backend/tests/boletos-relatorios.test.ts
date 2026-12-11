@@ -38,3 +38,25 @@ test("relatório sintético preserva empresa, entradas e saídas e o CSV trata t
     assert.match(reportCsv(contas), /"' =1\+1; ""texto"""/);
     assert.ok(reportCsv(contas).endsWith('"10,98";"2,47"'));
 });
+
+test("relatórios imprimem os nomes das referências e deixam vazias as que não têm descrição", () => {
+    const query = new URLSearchParams();
+    const ids = { empresa_id: "id-empresa", pessoa_id: "id-pessoa", banco_id: "id-banco", forma_pagamento_id: "id-forma" };
+    const named = { ...ids, pessoa_nome: "Lúcia Santos", banco_descricao: "Banco São Jorge", forma_pagamento_descricao: "Cartão débito" };
+    for (const kind of ["lancamentos", "baixas", "caixa"] as const) {
+        const report = buildReport(kind, [named, ids], [], query, false);
+        const cell = (row: number, label: string) => report.rows[row][report.columns.findIndex(column => column.label === label)];
+        assert.equal(cell(0, "Pessoa"), "Lúcia Santos");
+        assert.equal(cell(0, "Instituição"), "Banco São Jorge");
+        assert.equal(cell(1, "Empresa"), "");
+        assert.equal(cell(1, "Pessoa"), "");
+        assert.equal(cell(1, "Instituição"), "");
+        if (kind !== "lancamentos") {
+            assert.equal(cell(0, "Forma de pagamento"), "Cartão débito");
+            assert.equal(cell(1, "Forma de pagamento"), "");
+        }
+        for (const id of Object.values(ids)) assert.ok(!reportCsv(report).includes(id));
+    }
+    const cash = buildReport("caixa", [{ ...named, instituicao: "Caixa físico", valor: 12 }], [], query, true);
+    assert.deepEqual(cash.rows[0].slice(1, 3), ["Caixa físico", "Cartão débito"]);
+});

@@ -59,12 +59,13 @@ export const settlementsSql = (scope = "$1", cash = false) => ["movimentacoes", 
     WHERE t.empresa_id=ANY(${scope}::uuid[]) AND ponta.data IS NOT NULL AND t.estornada_em IS NULL
       AND (e.caixa_data_inicio IS NULL OR ponta.data>=e.caixa_data_inicio)` : "");
 
-const launchColumns = `SELECT l.*, p.nome AS pessoa_nome, pc.descricao AS plano_conta_descricao,
+const launchColumns = `SELECT l.*, p.nome AS pessoa_nome, pc.descricao AS plano_conta_descricao, b.descricao AS banco_descricao,
     GREATEST(0, l.valor - COALESCE(l.desconto, 0) + COALESCE(l.acrescimo, 0) - COALESCE(s.total, 0)) AS saldo,
     COALESCE(s.total, 0) AS total_baixado, COALESCE(s.total_liquido, 0) AS total_baixado_liquido,
     COALESCE(s.quantidade, 0) AS quantidade_baixas, s.data_ultima_baixa
     FROM lancamentos l LEFT JOIN pessoas p ON p.id = l.pessoa_id AND p.empresa_id = l.empresa_id
-    LEFT JOIN planos_contas pc ON pc.id = l.plano_conta_id AND pc.empresa_id = l.empresa_id`;
+    LEFT JOIN planos_contas pc ON pc.id = l.plano_conta_id AND pc.empresa_id = l.empresa_id
+    LEFT JOIN bancos b ON b.id = l.banco_id AND b.empresa_id = l.empresa_id`;
 const launchesSql = `${launchColumns}
     LEFT JOIN (SELECT empresa_id, lancamento_id, SUM(valor) AS total, SUM(valor_liquido) AS total_liquido, COUNT(*) AS quantidade, MAX(data) AS data_ultima_baixa
         FROM (SELECT empresa_id, lancamento_id, valor + desconto - acrescimo AS valor, valor AS valor_liquido, data_movimentacao AS data FROM movimentacoes WHERE empresa_id = ANY($1::uuid[])

@@ -6,7 +6,7 @@ export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boole
         {cards ? <>
             <h3>Conciliação de cartões · até 95 pontos</h3>
             <ul>
-                <li><strong>60 pontos</strong> se o banco de destino coincide e um ou mais recebíveis somam o saldo do depósito.</li>
+                <li><strong>60 pontos</strong> se o banco de destino coincide e os líquidos disponíveis de um ou mais recebíveis somam o saldo do depósito.</li>
                 <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem previsão, vale a data da venda, até o dia do depósito e dentro da tolerância.</li>
                 <li><strong>+15 pontos</strong> se o histórico menciona a adquirente.</li>
             </ul>

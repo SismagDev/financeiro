@@ -28,7 +28,7 @@ function SelectField({ field, selectedRow, lookups, editing, loadOptions }: Omit
     const options: [string, string][] = field.options || (lookups[field.source || ""] || []).map(item => [String(item.id),
         field.source === "lancamentos"
             ? [item.pessoa_nome || lookups.pessoas?.find(person => person.id === item.pessoa_id)?.nome, item.descricao, item.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ")
-            : field.source === 'bancos' ? bankAccountLabel(item) : String(item.nome || item.descricao || item.id)]);
+            : field.source === 'bancos' ? bankAccountLabel(item) : String(item.nome || item.descricao || "Sem descrição")]);
     return <Combobox name={field.name} label={field.label} required={field.required}
           source={field.source} loadOptions={loadOptions}
         disabled={editing && field.name === "lancamento_id"} defaultValue={String(selectedRow?.[field.name] ?? (field.options?.some(([value]) => value === "ambos") ? "ambos" : ""))} options={options}

@@ -488,7 +488,7 @@ function App({ logout }: { logout: () => void }) {
         if (version !== formVersion.current) throw new Error("A empresa ou o formulário foi alterado.");
         setLookups(previous => ({ ...previous, [key]: Array.from(new Map([...(previous[key] || []), ...result.data].map(row => [String(row.empresa_id) + ":" + row.id, row])).values()) }));
         const options: [string, string][] = result.data.map((row: Row) => [String(descriptions ? String(row.descricao).trim() : row.id),
-            source === "lancamentos" ? [row.pessoa_nome, row.descricao, row.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ") : key === 'bancos' ? bankAccountLabel(row) : String(row.nome || row.descricao || row.id)]);
+            source === "lancamentos" ? [row.pessoa_nome, row.descricao, row.tipo === "receber" ? "Recebimento" : "Pagamento"].filter(Boolean).join(" · ") : key === 'bancos' ? bankAccountLabel(row) : String(row.nome || row.descricao || "Sem descrição")]);
         return { options, hasMore: result.meta.pagina < result.meta.paginas,
             details: key === "formas" ? Object.fromEntries(result.data.map((row: Row) => [String(row.id), String(row.banco_descricao || "Sem banco")])) : undefined };
     }, []);
@@ -930,7 +930,7 @@ function App({ logout }: { logout: () => void }) {
         if (key === "competencia") return competenceLabel(value) || "—";
         if (key === "ativo" && page === "funcionarios") return value ? "Ativo" : "Inativo";
         if (value === null || value === undefined || value === "") return "—";
-        if (key.includes("_id")) {
+        if (key.endsWith("_id")) {
             const source =
                 key === "plano_conta_id"
                     ? "planos"
@@ -942,7 +942,7 @@ function App({ logout }: { logout: () => void }) {
                         ? "lancamentos"
                         : "formas";
             const record = [...(formLookups[source] || []), ...(lookups[source] || [])].find((item) => item.id === value);
-            return record ? String(record.nome || record.descricao || "—") : String(value).slice(0, 8);
+            return String(record?.nome || record?.descricao || "—");
         }
         if (key === "valor" || key === "saldo") return currency(Number(value));
         if (key.startsWith("data_")) return date(value);
@@ -966,6 +966,8 @@ function App({ logout }: { logout: () => void }) {
             );
         return String(value);
     }
+
+    const accountPersonName = currentAccount?.pessoa_nome || displayValue("pessoa_id", currentAccount?.pessoa_id);
 
     return (
         <>
@@ -1319,7 +1321,7 @@ function App({ logout }: { logout: () => void }) {
                             <Suspense fallback={<div className="table-loading" role="status"><span className="spinner" /> Carregando...</div>}>
                             {modal === "cash-import" ? <DailyCashImport ref={cashImport} companies={companies} companyId={company.id} request={api} busy={busy} onBusy={setBusy} onChanged={reloadCurrent} /> : modal === "daily-cash" ? <div className="daily-cash-content"><DailyCashForm key={formCompanyId} lookups={formLookups} loadOptions={loadFormOptions} busy={busy} onSave={saveDailyCash} onCancel={() => void requestCloseModal()} /></div> : modal === "details" && currentAccount ? (
                                 <div className="record-form">
-                                    <p><b>{currentAccount.pessoa_id && <>{displayValue("pessoa_id", currentAccount.pessoa_id)} · </>}{String(currentAccount.descricao)}</b></p>
+                                    <p><b>{accountPersonName !== "—" && <>{accountPersonName} · </>}{String(currentAccount.descricao)}</b></p>
                                     <AccountSettlements reloadKey={detailsRevision} loadOptions={loadFormOptions} loadSettlements={loadAccountSettlements} account={currentAccount} data={dashboardData} busy={busy} formatValue={displayValue}
                                         onRemove={removeSettlement} onSettle={() => setSettlementOverlay(true)} />
                                 </div>

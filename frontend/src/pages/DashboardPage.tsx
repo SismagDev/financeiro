@@ -299,7 +299,7 @@ export function DashboardPage({
                                             </small>
                                         )}
                                     </td>
-                                    <td>{formatValue("pessoa_id", row.pessoa_id)}</td>
+                                    <td>{row.pessoa_nome || formatValue("pessoa_id", row.pessoa_id)}</td>
                                     <td>{formatValue("data_vencimento", row.data_vencimento)}</td>
                                     <td>
                                         <span

@@ -13,7 +13,7 @@ async function run() {
         ["/tipos-caixa-diario", "Tipos de caixa diário"], ["/baixas", "Baixas"], ["/vales", "Vales"],
         ["/conciliacao", "Conciliação Financeira"]];
     let admin = false;
-    const rows = ["pendente", "pago"].map((status, index) => ({ id: `conta-${index}`, empresa_id: company, numero: index + 1, descricao: "Descrição longa da conta com documento e vencimento", pessoa_nome: "Cliente para conferir largura", plano_conta_descricao: "Serviços e manutenção", tipo: "receber", valor: 100, saldo: index ? 0 : 100, status, data_vencimento: "2026-11-11", data_ultima_baixa: index ? "2026-11-11" : null, quantidade_baixas: index, num_doc: "DOC-123456" }));
+    const rows = ["pendente", "pago"].map((status, index) => ({ id: `conta-${index}`, empresa_id: company, numero: index + 1, descricao: "Descrição longa da conta com documento e vencimento", pessoa_id: `22222222-2222-4222-8222-22222222222${index}`, pessoa_nome: index ? null : "Cliente para conferir largura", plano_conta_descricao: "Serviços e manutenção", tipo: "receber", valor: 100, saldo: index ? 0 : 100, status, data_vencimento: "2026-11-11", data_ultima_baixa: index ? "2026-11-11" : null, quantidade_baixas: index, num_doc: "DOC-123456" }));
     const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const url = new URL(route.request().url());
@@ -49,6 +49,9 @@ async function run() {
                 await heading.waitFor();
                 assert.equal(await heading.locator("svg").innerHTML(), await menuIcon(title), `${title}: mesmo ícone no cabeçalho e no menu`);
                 if (path === "/") {
+                    const people = page.locator(".recent-panel tbody td:nth-child(2)");
+                    await people.first().waitFor({ state: "attached" });
+                    assert.deepEqual(await people.allTextContents(), ["Cliente para conferir largura", "—"], "Pessoa usa o nome já presente no resumo");
                     for (const [shortcut, destination] of [["Nova conta", "Contas"], ["Cadastrar pessoa", "Pessoas"],
                         ["Ver gestão de caixa", "Gestão de caixa"], ["Registrar baixa", "Baixas"]]) {
                         const icon = page.locator(".quick-link").filter({ hasText: shortcut }).locator("svg");

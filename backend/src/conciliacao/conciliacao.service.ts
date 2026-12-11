@@ -390,8 +390,9 @@ export async function auditoria(empresa:string,pagina:number) {
     return (await pool.query('SELECT * FROM conciliacao_auditoria WHERE empresa_id=$1 ORDER BY created_at DESC,id LIMIT 50 OFFSET $2',[empresa,(pagina-1)*50])).rows;
 }
 export async function anexos(empresa:string) {
-    return (await pool.query(`SELECT a.id,a.nome,a.categoria,a.formato,a.created_at,a.arquivado_em,a.usuario_id,a.registros,a.novos,a.existentes,a.metadados,b.descricao banco,b.agencia,b.conta,c.nome adquirente
+    return (await pool.query(`SELECT a.id,a.nome,a.categoria,a.formato,a.created_at,a.arquivado_em,a.usuario_id,u.nome usuario_nome,a.registros,a.novos,a.existentes,a.metadados,b.descricao banco,b.agencia,b.conta,c.nome adquirente
         FROM conciliacao_anexos a LEFT JOIN bancos b ON b.empresa_id=a.empresa_id AND b.id=a.banco_id LEFT JOIN conciliacao_adquirentes c ON c.empresa_id=a.empresa_id AND c.id=a.adquirente_id
+        LEFT JOIN users u ON u.id=a.usuario_id
         WHERE a.empresa_id=$1 ORDER BY a.created_at DESC LIMIT 200`,[empresa])).rows;
 }
 export async function arquivo(empresa:string,id:string) {

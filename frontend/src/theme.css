@@ -1,27 +1,27 @@
 /* Base comum ao aplicativo, aos diálogos nativos e à conciliação. */
 :root {
-    --ink: #192d2b;
-    --muted: #566764;
-    --deep: #152d2b;
-    --gold: #f5c66c;
+    --ink: #17373d;
+    --muted: #526a70;
+    --deep: #0e3d44;
+    --highlight: #72e4c7;
     --paper: #fff;
-    --bg: #f5f6f3;
-    --subtle: #f1f4f1;
-    --line: #e4e9e5;
-    --panel-border: #d8e0db;
-    --control-border: #acbbb5;
+    --bg: #f3f7f7;
+    --subtle: #edf4f4;
+    --line: #e0e9e9;
+    --panel-border: #d1e1e0;
+    --control-border: #a2b9b9;
     --control-ink: var(--ink);
-    --accent: #096657;
-    --accent-hover: #074d43;
-    --accent-soft: #e8f3ee;
+    --accent: #06766d;
+    --accent-hover: #045b56;
+    --accent-soft: #def3ee;
     --income: #107051;
     --income-soft: #e5f5ec;
     --income-hover: #e3f3eb;
     --expense: #ab402d;
     --expense-soft: #fceee8;
     --expense-hover: #fcebe3;
-    --warning: #854b06;
-    --warning-soft: #fff1d3;
+    --warning: #90432e;
+    --warning-soft: #ffede5;
     --info: #395575;
     --info-soft: #eaf0f6;
     --danger: #ac3040;
@@ -44,7 +44,7 @@
 }
 
 .daily-cash-button { background: var(--deep); color: #fff; }
-.daily-cash-button:hover { background: #274840; }
+.daily-cash-button:hover { background: #15565b; }
 .daily-cash-modal .account-create-layout > * { min-width: 0; }
 .daily-cash-settlements .installment-total { display: flex; justify-content: space-between; gap: 8px; }
 .daily-cash-entries { list-style: none; padding: 0; margin: 8px 0; }
@@ -74,32 +74,32 @@ button:disabled { cursor: not-allowed; }
 .sidebar-brand { padding: 0 4px 14px; }
 .sidebar .sidebar-brand .brand-mark, .brand .brand-mark, .onboarding-logo .brand-mark {
     background: none;
-    color: var(--gold);
+    color: var(--highlight);
 }
 .auth-mobile-brand .brand-mark, .onboarding-logo .brand-mark { color: var(--accent); }
-.brand-dot { color: var(--gold); }
-.auth-signature { overflow: visible; width: 125%; margin: auto -12.5%; stroke: #82bcaa; stroke-width: 1.2; }
-.auth-signature path:last-child { stroke: var(--gold); stroke-width: 3; }
-.auth-art .eyebrow { color: var(--gold); }
+.brand-dot { color: var(--highlight); }
+.auth-signature { overflow: visible; width: 125%; margin: auto -12.5%; stroke: #519d9b; stroke-width: 1.2; }
+.auth-signature path:last-child { stroke: var(--highlight); stroke-width: 3; }
+.auth-art .eyebrow { color: var(--highlight); }
 .auth-card .eyebrow.muted { color: var(--accent); }
 .auth-card .auth-submit { height: 46px; }
 .sidebar .nav-scroll { padding-top: 14px; }
 .sidebar .nav-group { margin-bottom: 12px; }
 .sidebar .nav-item {
     padding-inline: 11px; gap: 10px; height: 37px;
-    color: #d4e1dc; font-size: 13px; font-weight: 500; border-radius: var(--radius);
+    color: #d4e9e8; font-size: 13px; font-weight: 500; border-radius: var(--radius);
 }
-.sidebar .nav-item svg { flex: none; color: #a5bcb5; }
-.sidebar .nav-label { padding: 0 10px 5px; font-size: 10px; color: #9cb2ab; letter-spacing: 1.2px; }
+.sidebar .nav-item svg { flex: none; color: #a5c9ca; }
+.sidebar .nav-label { padding: 0 10px 5px; font-size: 10px; color: #99bfc0; letter-spacing: 1.2px; }
 .sidebar .nav-item:hover, .sidebar .company-switch:hover { color: white; background: #ffffff12; }
-.sidebar .nav-item.active { background: #2d4c45; color: white; font-weight: 650; }
-.sidebar .nav-item.active svg { color: var(--gold); }
-.sidebar .nav-count { background: var(--gold); color: var(--deep); font-size: 11px; }
-.sidebar button:focus-visible { outline-color: var(--gold); outline-offset: -2px; }
+.sidebar .nav-item.active { background: #19565b; color: white; font-weight: 650; }
+.sidebar .nav-item.active svg { color: var(--highlight); }
+.sidebar .nav-count { background: var(--highlight); color: var(--deep); font-size: 11px; }
+.sidebar button:focus-visible { outline-color: var(--highlight); outline-offset: -2px; }
 .sidebar .company-switch { background: #ffffff08; border-color: #ffffff26; padding: 8px 4px; border-radius: var(--radius); }
-.company-avatar, .user-avatar { background: #395650; color: white; }
+.company-avatar, .user-avatar { background: #266065; color: white; }
 .company-info b, .profile-info b { font-size: 13px; }
-.company-info small, .profile-info small { color: #b1c6bf; font-size: 11px; }
+.company-info small, .profile-info small { color: #b0d0cf; font-size: 11px; }
 .company-dropdown { top: 118px; max-height: calc(100dvh / var(--app-zoom, 1) - 134px); overflow: auto; box-shadow: var(--popover-shadow); }
 .company-option, .add-company { font-size: 13px; }
 .profile-button { padding-inline: 6px; }
@@ -183,11 +183,11 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
 
 /* Tabelas: a cor reforça cabeçalho, seleção e significado financeiro, sem aumentar as linhas. */
 .data-table thead th, .table-wrap thead th, .bounded-list-area .table-wrap thead th {
-    background: var(--subtle); color: #455953; border-color: var(--panel-border);
+    background: var(--subtle); color: #3c595e; border-color: var(--panel-border);
 }
-.sort-button { color: #455953; }
+.sort-button { color: #3c595e; }
 .sort-button.active { color: var(--accent-hover); }
-.data-table tbody td { color: #344641; border-bottom-color: var(--line); }
+.data-table tbody td { color: #30484d; border-bottom-color: var(--line); }
 .data-table tbody tr:hover td, .resource-table tbody tr:focus-within td { background: var(--accent-soft); }
 .resource-formas .inactive-payment-form, .resource-formas .inactive-payment-form td { background: #eef0ef; color: #5f6d69; }
 .resource-formas .inactive-payment-form:hover, .resource-formas .inactive-payment-form:hover td { background: #e3e7e5; }
@@ -266,10 +266,10 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
 .summary-foot { gap: 4px; flex-wrap: wrap; }
 .summary-warning { padding: 1px 6px; border-radius: 4px; font-weight: 600; }
 .summary-main strong { color: white; }
-.summary-main .summary-trend, .summary-main .summary-foot { color: #c7dcd4; }
-.summary-main .summary-top, .summary-main .summary-icon { color: var(--gold); }
-.page-dashboard :is(.bar-in, .legend-in, .progress-green) { background: #168265; }
-.page-dashboard :is(.bar-out, .legend-out, .progress-peach) { background: #d07350; }
+.summary-main .summary-trend, .summary-main .summary-foot { color: #c4e4df; }
+.summary-main .summary-top, .summary-main .summary-icon { color: var(--highlight); }
+.page-dashboard :is(.bar-in, .legend-in, .progress-green) { background: #078471; }
+.page-dashboard :is(.bar-out, .legend-out, .progress-peach) { background: #c56958; }
 .page-caixa .summary-card { display: grid; align-content: center; }
 .cash-input { width: 120px; border: 1px solid var(--control-border); border-radius: 5px; padding: 5px 7px; margin-left: 4px; }
 

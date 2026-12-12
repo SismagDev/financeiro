@@ -7,7 +7,7 @@ const dados = { nome: text(), cpf, contato: text(100).nullable().optional(), ati
 export default createResourceRouter({
     table: "funcionarios",
     fields: ["nome", "cpf", "contato", "ativo"],
-    create: strictObject(dados),
+    create: strictObject({ ...dados, ativo: dados.ativo.transform(() => true) }),
     patch: strictObject(dados).partial(),
     filter: strictObject({ ativo: optionalBoolean }),
 });

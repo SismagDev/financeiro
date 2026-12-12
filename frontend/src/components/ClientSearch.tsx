@@ -24,7 +24,8 @@ export function ClientSearch({ rows, selectedRow, onCreate, loadOptions, modalCr
         if (saving.current) return;
         const values: Row = {};
         for (const field of fields) {
-            const input = fieldset.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${field.name === "observacoes" ? "pessoa_observacoes" : field.name}"]`)!;
+            const input = fieldset.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${field.name === "observacoes" ? "pessoa_observacoes" : field.name}"]`);
+            if (!input) continue;
             if (!input.reportValidity()) return;
             values[field.name] = field.type === "checkbox" ? (input as HTMLInputElement).checked : input.value;
         }

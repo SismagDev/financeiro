@@ -53,6 +53,17 @@ async function run() {
         await person.waitFor();
         const after = await account.boundingBox(); assert.equal(before?.height, after?.height);
         assert.equal(await person.locator('input[name="nome"]').inputValue(), 'Cliente Novo');
+        const document = person.getByLabel('CPF ou CNPJ');
+        const responsibleFields = person.locator('[name="responsavel_nome"], [name="responsavel_cpf"]');
+        assert.equal(await responsibleFields.count(), 0);
+        await document.fill('12.345.678/0001-95');
+        assert.equal(await responsibleFields.count(), 2);
+        await document.fill('123.456.789-09');
+        assert.equal(await responsibleFields.count(), 0);
+        await document.fill('12345678000195');
+        assert.equal(await responsibleFields.count(), 2);
+        await document.clear();
+        assert.equal(await responsibleFields.count(), 0);
         await person.getByRole('button', { name: 'Cancelar cadastro', exact: true }).click();
         assert.equal(await account.locator('input[name="pessoa_id"]').inputValue(), '');
         assert.equal(await account.locator('input[name="valor"]').inputValue(), '123.45');

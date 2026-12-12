@@ -94,8 +94,13 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
         change();
         return true;
     }
+    const [documentDigits, setDocumentDigits] = useState(() => String(selectedRow?.documento ?? "").replace(/\D/g, ""));
     const orderedFields = launch ? [...fields.filter(field => field.name === "plano_conta_id"), ...fields.filter(field => field.name !== "plano_conta_id")] : fields;
-    const formFields = <div ref={grid} className="form-grid">{orderedFields.filter((field) => !(launch && field.name === "parcelas") && !(field.type === "checkbox" && field.name === "fornecedor") && !(launch && field.name === "banco_id" && !(isLancamento && dependentRow?.banco_id))).map((field) => {
+    const formFields = <div ref={grid} className="form-grid" onChange={event => {
+        if (!editing && event.target instanceof HTMLInputElement && event.target.name === "documento")
+            setDocumentDigits(event.target.value.replace(/\D/g, ""));
+    }}>{orderedFields.filter(field => editing || (field.name !== "ativo" &&
+        (documentDigits.length === 14 || !["responsavel_nome", "responsavel_cpf"].includes(field.name)))).filter((field) => !(launch && field.name === "parcelas") && !(field.type === "checkbox" && field.name === "fornecedor") && !(launch && field.name === "banco_id" && !(isLancamento && dependentRow?.banco_id))).map((field) => {
         if (settlement && field.name === "forma_pagamento_id") return <BankPaymentFields key={"payment:" + companyId} banks={lookups.bancos || []} paymentForms={lookups.formas || []} loadOptions={loadOptions}
             initial={{ banco_id: String(selectedRow?.banco_id || ""), forma_pagamento_id: String(selectedRow?.forma_pagamento_id || "") }} />;
         if (launch && editing && field.name === "tipo") return <input key={field.name} type="hidden" name="tipo" value={String(selectedRow?.tipo || "")} />;

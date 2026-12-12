@@ -656,6 +656,7 @@ function App({ logout }: { logout: () => void }) {
         }
         for (const field of resource.fields) {
             const value = form.get(field.name);
+            if (resource.key === "funcionarios" && field.name === "ativo" && modal === "create") continue;
             if (field.type === "checkbox") payload[field.name] = value === "on";
             else if (["observacoes", "razao_social", "endereco", "responsavel_nome", "responsavel_cpf", "num_doc", "agencia", "conta", "cpf", "contato"].includes(field.name)) payload[field.name] = String(value || "").trim() || null;
             else if (resource.key === "formas" && field.name === "descricao") payload.descricao = String(value || "").trim() || null;

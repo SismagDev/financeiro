@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 
 const paths: Record<string, ReactNode> = {
+  fluxo: <path stroke="none" fill="currentColor" d="M2 4h21l-4 5H2zm0 7h15l-4 5H2zm0 7h9l-4 5H2z"/>,
+  arrowRight: <path d="M4 12h16m-6-6 6 6-6 6"/>,
+  inbox: <><path d="M3 13 6 4h12l3 9v7H3z"/><path d="M3 13h5l2 3h4l2-3h5"/></>,
   eye: <><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
   eyeOff: <><path d="m3 3 18 18M10 5c7-1 12 7 12 7a18 18 0 0 1-4 4M6 6a18 18 0 0 0-4 6s3 7 10 7a13 13 0 0 0 5-1"/><path d="M9 9a4 4 0 0 0 6 6"/></>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,

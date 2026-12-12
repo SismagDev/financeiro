@@ -49,7 +49,7 @@ function InputField({ field, selectedRow, defaultDate = "" }: Pick<Props, "selec
         <input name={field.name} type={field.type || "text"} required={field.required}
             step={isInstallment ? "1" : isNumber ? "0.01" : undefined} min={isInstallment ? "1" : isNumber ? "0.01" : undefined}
             max={isInstallment ? "60" : undefined} maxLength={isNumber ? undefined : field.maxLength || 200}
-            defaultValue={defaultValue} placeholder={isInstallment ? "1" : isNumber ? "0,00" : `Informe ${field.label.toLowerCase()}`} />
+            defaultValue={defaultValue} placeholder={isInstallment ? "1" : isNumber ? "0,00" : field.name === "num_doc" ? "Nº" : `Informe ${field.label.toLowerCase()}`} />
         {isInstallment && <small className="field-hint">1 para à vista. No parcelamento simples, o intervalo padrão é de 30 dias.</small>}
     </>;
 }
@@ -127,7 +127,7 @@ export function RecordFormFields({ fields, selectedRow, lookups, editing, fixedT
             : field.type === "textarea" ? <textarea name={field.name} rows={3} maxLength={5000} defaultValue={String(selectedRow?.[field.name] ?? "")} />
             : isLancamento && field.name === "descricao" ? <Combobox key={companyId + ":" + planId} name="descricao" label="Descrição" required allowCustom maxLength={200}
                   source={planId ? `descricoes:${planId}` : "descricoes"} loadOptions={loadOptions}
-                value={description.companyId === companyId ? description.text : ""} onChange={text => setDescription({ companyId, text })} placeholder="Digite ou selecione uma descrição"
+                value={description.companyId === companyId ? description.text : ""} onChange={text => setDescription({ companyId, text })} placeholder="Digite ou selecione"
                 options={Array.from(new Map((lookups.lancamentos || []).filter(row => !planId || row.plano_conta_id === planId).map(row => {
                     const description = String(row.descricao || "").trim();
                     return [description.toLocaleLowerCase("pt-BR"), description] as const;

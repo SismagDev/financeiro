@@ -1,36 +1,26 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
-
 :root {
-    font-family: "DM Sans", sans-serif;
-    color: #1b2928;
-    background: #f6f7f5;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-family: var(--font);
+    font-variant-numeric: tabular-nums;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-optical-sizing: auto;
     font-weight: 400;
-    --ink: #1b2928;
-    --muted: #87908c;
-    --green: #1f5b49;
-    --deep: #143c34;
-    --mint: #dcebe2;
-    --line: #e9ece8;
-    --paper: #fff;
-    --bg: #f6f7f5;
-    --shadow: 0 10px 30px rgba(30, 48, 43, 0.06);
 }
 * {
     box-sizing: border-box;
 }
 body {
     margin: 0;
-    min-width: 360px;
+    min-width: 0;
     min-height: 100vh;
 }
 button,
 input,
-select {
+select,
+textarea {
     font: inherit;
 }
 button {

@@ -123,9 +123,12 @@ export function printReport(report: Report, receipt = false) {
     target.title = report.title;
     const style = target.createElement("style");
     style.textContent = `@page { size: ${receipt ? "A4" : "A4 landscape"}; margin: 12mm }
-        body { font: 11px system-ui, sans-serif; color: #182020 } h1 { font-size: 19px }
-        table { border-collapse: collapse; width: 100%; margin-top: 16px }
-        th, td { border-bottom: 1px solid #b9c4c4; padding: 5px; text-align: left; overflow-wrap: anywhere }
+        body { font: 11px/1.4 system-ui, sans-serif; color: #192d2b; font-variant-numeric: tabular-nums }
+        h1 { font-size: 19px; border-bottom: 2px solid #096657; padding-bottom: 6px; margin: 0 }
+        p { color: #455953 } th { background: #f1f4f1; color: #152d2b; overflow-wrap: normal }
+        table { font: inherit; color: inherit; font-variant-numeric: tabular-nums; border-collapse: collapse; width: 100%; margin-top: 16px }
+        th, td { border-bottom: 1px solid #b9c4c4; padding: 5px; text-align: left }
+        td { overflow-wrap: anywhere }
         thead { display: table-header-group } tr { break-inside: avoid }
         .nowrap { white-space: nowrap }
         .money { text-align: right; white-space: nowrap }

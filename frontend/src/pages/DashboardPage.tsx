@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { ContextHelp } from "../components/ContextHelp";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
 import { Status } from "../components/Status";
@@ -70,18 +71,20 @@ export function DashboardPage({
                     <h1>
                         <Icon name={navigationIcons.dashboard} size={25} /> Olá, {user.nome?.split(" ")[0] || "tudo bem"}
                     </h1>
-                    <p>Aqui está o resumo financeiro da sua empresa.</p>
+                    <p>Resumo financeiro da empresa</p>
                     {companyFilter}
+                </div>
+                <div className="dashboard-year-filter">
+                    <ContextHelp as="div" title="Ano das baixas" control={
+                        <label>Ano das baixas <input aria-label="Ano das baixas" type="number" min="1000" max="9998" step="1" value={year}
+                            onChange={event => { const next = Number(event.target.value); if (Number.isInteger(next) && next >= 1000 && next <= 9998) onYearChange(next); }} /></label>
+                    }>
+                        O ano filtra o movimentado e o fluxo pela data da baixa. Valores em aberto, vencidos e últimas contas mantêm a referência atual.
+                    </ContextHelp>
                 </div>
                 <button className="button button-primary" onClick={() => onCreate("lancamentos")}>
                     <Icon name={navigationIcons.lancamentos} size={18} /> Nova conta
                 </button>
-            </div>
-
-            <div className="dashboard-year-filter">
-                <label>Ano das baixas <input aria-label="Ano das baixas" type="number" min="1000" max="9998" step="1" value={year}
-                    onChange={event => { const next = Number(event.target.value); if (Number.isInteger(next) && next >= 1000 && next <= 9998) onYearChange(next); }} /></label>
-                <span>Filtra o movimentado e o fluxo pela data da baixa. Valores em aberto, vencidos e últimas contas mantêm sua referência atual.</span>
             </div>
 
             <section className="summary-grid">
@@ -95,7 +98,7 @@ export function DashboardPage({
                     <strong>{currency(cashIn - cashOut)}</strong>
                     <div className="summary-foot">
                         <span className="summary-trend">
-                            <Icon name="trend" size={14} /> Atualizado agora
+                            <Icon name="check" size={14} /> Atualizado agora
                         </span>
                         <span>Em aberto</span>
                     </div>
@@ -145,7 +148,7 @@ export function DashboardPage({
                 <article className="summary-card">
                     <div className="summary-top">
                         <span>Movimentado</span>
-                        <span className="summary-icon icon-blue">
+                        <span className="summary-icon">
                             <Icon name="arrows" />
                         </span>
                     </div>
@@ -161,62 +164,57 @@ export function DashboardPage({
                     <div className="panel-heading">
                         <div>
                             <h2>Fluxo financeiro</h2>
-                            <p>Entradas e saídas por data da baixa em {year}</p>
+                            <p>Dados registrados por data da baixa em {year}</p>
                         </div>
-                        <span className="select-chip">
-                            Dados registrados <Icon name="chevron" size={15} />
-                        </span>
+                        {monthlyFlow.length > 0 && <div className="chart-legend">
+                            <span><i className="legend-in" /> Entradas</span>
+                            <span><i className="legend-out" /> Saídas</span>
+                        </div>}
                     </div>
                     {monthlyFlow.length ? (
-                        <>
-                            <div className="chart-legend">
-                                <span>
-                                    <i className="legend-in" /> Entradas
-                                </span>
-                                <span>
-                                    <i className="legend-out" /> Saídas
-                                </span>
+                        <div className="chart-area">
+                            <div className="chart-y">
+                                {[1, 0.75, 0.5, 0.25, 0].map((ratio) => (
+                                    <span key={ratio}>{currency(chartMaximum * ratio)}</span>
+                                ))}
                             </div>
-                            <div className="chart-area">
-                                <div className="chart-y">
-                                    {[1, 0.75, 0.5, 0.25, 0].map((ratio) => (
-                                        <span key={ratio}>{currency(chartMaximum * ratio)}</span>
-                                    ))}
-                                </div>
-                                <div className="chart-content">
-                                    <div className="chart-plot" style={{ "--flow-months": monthlyFlow.length } as CSSProperties}>
-                                        <div className="chart-grid">
-                                            {Array.from({ length: 5 }, (_, index) => (
-                                                <i key={index} />
-                                            ))}
-                                        </div>
-                                        <div className="bars">
-                                            {monthlyFlow.map((month) => (
-                                                <div className="bar-group" key={month.key}>
-                                                    <div className="bar-pair">
-                                                        <i
-                                                            className="bar-in"
-                                                            data-tooltip={currency(month.income)}
-                                                            style={{
-                                                                height: `${(month.income / chartMaximum) * 100}%`,
-                                                            }}
-                                                        />
-                                                        <i
-                                                            className="bar-out"
-                                                            data-tooltip={currency(month.outcome)}
-                                                            style={{
-                                                                height: `${(month.outcome / chartMaximum) * 100}%`,
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    <span>{month.label}</span>
+                            <div className="chart-content">
+                                <div className="chart-plot" style={{ "--flow-months": monthlyFlow.length } as CSSProperties}>
+                                    <div className="chart-grid">
+                                        {Array.from({ length: 5 }, (_, index) => (
+                                            <i key={index} />
+                                        ))}
+                                    </div>
+                                    <div className="bars">
+                                        {monthlyFlow.map((month) => (
+                                            <div className="bar-group" key={month.key} tabIndex={0} role="img"
+                                                aria-label={`${month.label}, entradas ${currency(month.income)}, saídas ${currency(month.outcome)}`}>
+                                                <div className="chart-readout" aria-hidden="true">
+                                                    <b>{month.label}</b>
+                                                    <span>Entradas {currency(month.income)}</span>
+                                                    <span>Saídas {currency(month.outcome)}</span>
                                                 </div>
-                                            ))}
-                                        </div>
+                                                <div className="bar-pair">
+                                                    <i
+                                                        className="bar-in"
+                                                        style={{
+                                                            height: `${(month.income / chartMaximum) * 100}%`,
+                                                        }}
+                                                    />
+                                                    <i
+                                                        className="bar-out"
+                                                        style={{
+                                                            height: `${(month.outcome / chartMaximum) * 100}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                                <span>{month.label.slice(0, 3)}</span>
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
                             </div>
-                        </>
+                        </div>
                     ) : (
                         <EmptyState
                             title="Sem fluxo financeiro registrado"
@@ -250,7 +248,7 @@ export function DashboardPage({
                                     <b>{title}</b>
                                     <small>{detail}</small>
                                 </span>
-                                <span className="quick-arrow">↗</span>
+                                <span className="quick-arrow" aria-hidden="true">→</span>
                             </button>
                         ))}
                     </div>
@@ -264,7 +262,7 @@ export function DashboardPage({
                         <p>Movimentações recentes da empresa</p>
                     </div>
                     <button className="link-button" onClick={() => onNavigate("lancamentos")}>
-                        Ver todos <span>→</span>
+                        Ver todos <Icon name="arrowRight" size={16} />
                     </button>
                 </div>
                 <div className="table-wrap">

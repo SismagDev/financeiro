@@ -140,8 +140,8 @@ export function CashPage({
                                         {row.valor >= 0 ? "+" : ""}
                                         {currency(row.valor)}
                                     </td>
-                                    <td className="align-right">{currency(row.saldo_antes)}</td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="Saldo antes">{currency(row.saldo_antes)}</td>
+                                    <td className="align-right" data-label="Saldo depois">
                                         <b>{currency(row.saldo_depois)}</b>
                                     </td>
                                 </tr>

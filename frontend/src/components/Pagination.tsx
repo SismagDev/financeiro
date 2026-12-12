@@ -1,3 +1,5 @@
+import { Icon } from "./Icon";
+
 const PAGE_SIZE = 50;
 
 type Props = {
@@ -15,11 +17,11 @@ export function Pagination({ total, page, pageCount, onPageChange }: Props) {
             <span role="status">{first}–{last} de {total} registros</span>
             <div className="pagination-controls">
                 <button type="button" className="button button-secondary" disabled={page === 1} onClick={() => onPageChange(page - 1)}>
-                    Anterior
+                    <Icon name="arrowLeft" size={15} /> Anterior
                 </button>
                 <span>Página {page} de {pageCount}</span>
                 <button type="button" className="button button-secondary" disabled={page === pageCount} onClick={() => onPageChange(page + 1)}>
-                    Próxima
+                    Próxima <Icon name="arrowRight" size={15} />
                 </button>
             </div>
         </nav>

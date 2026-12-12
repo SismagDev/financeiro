@@ -45,3 +45,48 @@
     .recon-filters label { flex-basis: 100%; }
     .recon-fast-table td > b { font-size: 16px; }
 }
+
+/* Mesma escala e faixa de indicadores do painel principal. */
+.reconciliation { gap: 12px; font-size: 14px; }
+.reconciliation > .page-heading, .recon-company { margin: 0; }
+.recon-heading .button { min-height: 40px; height: auto; padding: 8px 12px; }
+.recon-actions { gap: 8px; font-size: 13px; }
+.recon-banks:empty { display: none; }
+.recon-tabs { gap: 4px; }
+.recon-tabs button { font-size: 14px; color: var(--muted); font-weight: 550; }
+.recon-tabs button:hover { background: var(--subtle); }
+.recon-tabs button[aria-selected=true] { color: var(--accent); }
+.recon-metrics {
+    background: var(--paper); border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius); gap: 0; overflow: hidden;
+}
+.recon-metrics article { border: 0; border-radius: 0; padding: 12px 16px; gap: 4px; box-shadow: none; }
+.recon-metrics article + article { border-left: 1px solid var(--line); }
+.recon-metrics strong { overflow-wrap: anywhere; font-weight: 650; }
+.recon-filters label { font-weight: 550; }
+.recon-filters :is(select, input) { font-weight: 400; height: 40px; border-color: var(--control-border); }
+.recon-filters .search-input { width: 100%; }
+.recon-check, .recon-check input { cursor: pointer; }
+.recon-check:has(input:disabled) { cursor: default; }
+.recon-positive { color: var(--income); }
+.recon-negative { color: var(--expense); }
+.recon-row.selected { background: var(--accent-soft); }
+@media (min-width: 900px) {
+    .reconciliation { grid-template-columns: minmax(0, 1fr) minmax(220px, 28%); }
+    .reconciliation > :not(.page-heading, .recon-company) { grid-column: 1 / -1; }
+    .recon-company { justify-self: end; width: 100%; }
+}
+@media (max-width: 850px) {
+    .recon-metrics, .recon-tabs, .recon-filters, .recon-heading .recon-actions {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .recon-metrics article { padding: 10px; }
+    .recon-metrics article:last-child:nth-child(odd) { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+    .recon-metrics strong { font-size: 16px; }
+    .recon-tabs button { height: 48px; padding: 4px; font-size: 13px; }
+    .recon-heading .recon-actions { width: 100%; }
+    .recon-filters { gap: 8px; padding: 10px; align-items: end; }
+    .recon-filters label { min-width: 0; }
+    .recon-filters label:has(.search-input), .recon-filters label:has(select) { grid-column: 1 / -1; }
+    .recon-filters input[type=date] { padding-inline: 5px; font-size: 15px; }
+}

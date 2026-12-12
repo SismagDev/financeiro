@@ -93,7 +93,7 @@ export function ReportButton({ kind, path, companies, initial = 0, disabled, req
                         <table className="data-table">
                             <thead><tr>{report.columns.map(column => <th key={column.label} className={column.money ? "align-right" : undefined}>{column.label}</th>)}</tr></thead>
                             <tbody>{report.rows.slice(0, 20).map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, index) =>
-                                <td key={index} className={report.columns[index].money ? "align-right report-nowrap" : report.columns[index].nowrap ? "report-nowrap" : undefined}>{formatReportCell(value, report.columns[index].money)}</td>)}</tr>)}</tbody>
+                                <td key={index} data-label={report.columns[index].label} className={report.columns[index].money ? "align-right report-nowrap" : report.columns[index].nowrap ? "report-nowrap" : undefined}>{formatReportCell(value, report.columns[index].money)}</td>)}</tr>)}</tbody>
                         </table>
                     </div>
                     {report.rows.length > 20 && <p className="muted">Prévia das primeiras 20 linhas. A impressão e o CSV incluem as {report.rows.length} linhas.</p>}

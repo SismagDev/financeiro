@@ -47,7 +47,7 @@ export function ClientSearch({ rows, selectedRow, onCreate, loadOptions, modalCr
             <Combobox name="pessoa_id" label="Cliente" value={selected} onChange={setSelected}
                 source="pessoas" loadOptions={loadOptions}
                 options={rows.map(row => [String(row.id), String(row.nome)])}
-                placeholder="Buscar por qualquer parte do nome"
+                placeholder="Buscar por trecho do nome"
                 onCreate={onCreate ? query => { setSearch(query); setError(""); setCreating(true); } : undefined} />
         </label>
         {creating && (modalCreate ? createPortal(<dialog ref={dialog} className="modal-card client-create-modal" aria-label="Cadastrar cliente"

@@ -81,7 +81,7 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
             <section className="auth-art">
                 <div className="brand brand-light">
                     <span className="brand-mark">
-                        <Icon name="trend" size={20} />
+                        <Icon name="fluxo" size={32} />
                     </span>
                     <span>
                         Fluxo<span className="brand-dot">.</span>
@@ -96,36 +96,12 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
                     </h1>
                     <p>Uma visão clara das entradas, saídas e decisões do dia a dia.</p>
                 </div>
-                <div className="art-card">
-                    <div className="art-card-head">
-                        <span>Visão do mês</span>
-                        <span className="green-pill">
-                            <Icon name="trend" size={14} /> Em dia
-                        </span>
-                    </div>
-                    <div className="art-bars">
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                    </div>
-                    <div className="art-card-foot">
-                        <span>
-                            Entradas <b>R$ 18.420</b>
-                        </span>
-                        <span>
-                            Saídas <b>R$ 11.280</b>
-                        </span>
-                    </div>
-                </div>
+                <svg className="auth-signature" viewBox="0 0 600 190" fill="none" aria-hidden="true">
+                    {Array.from({ length: 16 }, (_, index) => (
+                        <path key={index} d="M-120 142H110Q145 142 170 117L214 73Q240 47 276 47H360Q396 47 422 21L472 -29H640"
+                            transform={`translate(${index * 6} ${index * 5})`} />
+                    ))}
+                </svg>
                 <div className="art-footer">
                     <span>Controle simples, rotina mais leve.</span>
                 </div>
@@ -133,7 +109,7 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
             <section className="auth-form-side">
                 <div className="auth-mobile-brand brand">
                     <span className="brand-mark">
-                        <Icon name="trend" size={20} />
+                        <Icon name="fluxo" size={32} />
                     </span>
                     <span>
                         Fluxo<span className="brand-dot">.</span>
@@ -904,16 +880,16 @@ function App({ logout }: { logout: () => void }) {
     }
     if (!authChecked)
         return (
-            <div className="full-loader">
+            <div className="full-loader" role="status" aria-label="Carregando">
                 <span className="spinner spinner-large" />
                 <span>Verificando acesso...</span>
             </div>
         );
     if (!user) return <AuthScreen onLogin={onLogin} />;
-    if (user.role === "admin") return <Suspense fallback={<div className="full-loader"><span className="spinner spinner-large" /></div>}><AdminPage user={user} request={api} onLogout={logout} /></Suspense>;
+    if (user.role === "admin") return <Suspense fallback={<div className="full-loader" role="status" aria-label="Carregando"><span className="spinner spinner-large" /></div>}><AdminPage user={user} request={api} onLogout={logout} /></Suspense>;
     if (loading && !companies.length)
         return (
-            <div className="full-loader">
+            <div className="full-loader" role="status" aria-label="Carregando">
                 <span className="spinner spinner-large" />
                 <span>Preparando seu espaço...</span>
             </div>
@@ -921,7 +897,7 @@ function App({ logout }: { logout: () => void }) {
     if (!company)
         return (
             <main className="onboarding">
-                <div className="onboarding-logo"><span className="brand-mark"><Icon name="trend" /></span><b>Fluxo<span className="brand-dot">.</span></b></div>
+                <div className="onboarding-logo"><span className="brand-mark"><Icon name="fluxo" size={32} /></span><b>Fluxo<span className="brand-dot">.</span></b></div>
                 <div className="onboarding-card"><div className="onboarding-icon"><Icon name="bank" size={26} /></div><span className="eyebrow muted">ACESSO PENDENTE</span><h1>Você ainda não possui<br />uma empresa vinculada.</h1><p>Peça a um administrador para vincular seu usuário a uma empresa.</p><button className="text-button" onClick={logout}>Sair da conta</button></div>
             </main>
         );
@@ -944,7 +920,7 @@ function App({ logout }: { logout: () => void }) {
         } finally { closingModal.current = false; }
     }
     const nav = [
-        { key: "dashboard", title: "Visão geral", icon: "grid", section: "WORKSPACE" },
+        { key: "dashboard", title: "Visão geral", icon: "grid", section: "INÍCIO" },
         { key: "lancamentos", title: "Contas", icon: "arrows", section: "FINANCEIRO" },
         { key: "pessoas", title: "Pessoas", icon: "users", section: "CADASTROS" },
         { key: "funcionarios", title: "Funcionários", icon: "badge", section: "CADASTROS" },
@@ -957,7 +933,7 @@ function App({ logout }: { logout: () => void }) {
         { key: "baixas", title: "Baixas", icon: baixasResource.icon, section: "FINANCEIRO" },
         { key: "vales", title: "Vales", icon: "ticket", section: "FINANCEIRO" },
     ];
-    const grouped = ["WORKSPACE", "FINANCEIRO", "CADASTROS"];
+    const grouped = ["INÍCIO", "FINANCEIRO", "CADASTROS"];
     const visibleRows = summary?.scope === dashboardScopeKey ? summary.rows : EMPTY_ROWS;
     const cashIn = summary?.scope === dashboardScopeKey ? Number(summary.receber) : 0;
     const cashOut = summary?.scope === dashboardScopeKey ? Number(summary.pagar) : 0;
@@ -1019,7 +995,7 @@ function App({ logout }: { logout: () => void }) {
                 <aside inert={Boolean(modal)} id="main-navigation" className={`sidebar ${mobileNav ? "sidebar-open" : ""} ${companyMenu ? "company-menu-open" : ""}`}>
                     <div className="sidebar-brand">
                         <span className="brand-mark">
-                            <Icon name="trend" size={20} />
+                            <Icon name="fluxo" size={32} />
                         </span>
                         <span>
                             Fluxo<span className="brand-dot">.</span>
@@ -1028,7 +1004,7 @@ function App({ logout }: { logout: () => void }) {
                             <Icon name="close" />
                         </button>
                     </div>
-                    <button className="company-switch" aria-label={"Selecionar empresa: " + company.nome} onClick={() => setCompanyMenu(!companyMenu)}>
+                    <button className="company-switch" aria-expanded={companyMenu} aria-label={"Selecionar empresa: " + company.nome} onClick={() => setCompanyMenu(!companyMenu)}>
                         <span className="company-avatar">{company.nome.slice(0, 1).toUpperCase()}</span>
                         <span className="company-info">
                             <b>{selectedCompanies.length > 1 ? `${selectedCompanies.length} empresas` : company.nome}</b>
@@ -1058,6 +1034,7 @@ function App({ logout }: { logout: () => void }) {
                                         <button
                                             key={item.key}
                                             aria-label={item.title} title={item.title}
+                                            aria-current={page === item.key ? "page" : undefined}
                                             className={`nav-item ${page === item.key ? "active" : ""}`}
                                             onMouseEnter={() => preloadPage(item.key)}
                                             onFocus={() => preloadPage(item.key)}
@@ -1141,11 +1118,7 @@ function App({ logout }: { logout: () => void }) {
                             )}
                             <span className="today-label">
                                 <Icon name="calendar" size={16} />
-                                {new Intl.DateTimeFormat("pt-BR", {
-                                    day: "2-digit",
-                                    month: "short",
-                                    year: "numeric",
-                                }).format(new Date())}
+                                {date(localDateInputValue())}
                             </span>
                             <div className="notification-anchor">
                                 <button

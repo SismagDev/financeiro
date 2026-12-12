@@ -1,5 +1,5 @@
 .modal-card.report-dialog {
-    width: min(980px, calc(100% - 24px));
+    width: min(1320px, calc(100% - 24px));
     max-width: none;
     margin: auto;
 }
@@ -14,12 +14,30 @@
 }
 
 .report-preview {
-    max-height: 45vh;
+    max-height: 52dvh;
     overflow: auto;
 }
 
+.report-dialog > .muted { font-size: 13px; line-height: 1.5; }
 .report-preview :is(th, td) { overflow-wrap: anywhere; }
+.report-preview thead th { position: sticky; top: 0; z-index: 1; }
+.report-preview tbody td:not(.report-nowrap) { white-space: normal; min-width: 100px; }
+.report-dialog .modal-actions { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+    .report-dialog .modal-actions .button { flex: 1; padding-inline: 6px; }
+}
 
 .report-preview .report-nowrap {
     white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .report-preview table, .report-preview tbody { display: block; min-width: 0; }
+    .report-preview thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .report-preview tbody tr { display: block; border-top: 1px solid var(--panel-border); padding-block: 8px; }
+    .report-preview tbody tr td {
+        display: flex; justify-content: space-between; gap: 12px; height: auto; padding: 3px 0;
+        border: 0; text-align: right; font-size: 13px;
+    }
+    .report-preview tbody td::before { content: attr(data-label); color: var(--muted); flex: none; }
 }

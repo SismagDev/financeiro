@@ -190,6 +190,7 @@ export function ResourcePage({
     const totals = { pagar: Number(meta.pagar || 0), receber: Number(meta.receber || 0) };
     const sortable = ["lancamentos", "baixas"].includes(resource.key);
     const columnClass = (key: string) => [
+        ["valor", "saldo"].includes(key) ? "align-right" : "",
         key === "numero" ? "account-number" : "",
         showSettlement && key === "descricao" ? "account-description-cell" : "",
         showSettlement && key === "tipo" ? "account-type-cell" : "",
@@ -272,7 +273,7 @@ export function ResourcePage({
                                 <SearchInput value={search} onChange={onSearch} placeholder="Cliente ou descrição" aria-label="Buscar cliente ou descrição" />
                             </label>
                             <label><span className="icon-label"><Icon name="filter" size={14} /> Forma de pagamento</span>
-                                <Combobox columns={paymentColumns} source="formas" loadOptions={loadOptions} label="Filtrar por forma de pagamento" placeholder="Todas as formas" emptyLabel="Todas as formas" value={lancamentoFilters.formaPagamento}
+                                <Combobox columns={paymentColumns} source="formas" loadOptions={loadOptions} label="Filtrar por forma de pagamento" placeholder="Todas" emptyLabel="Todas as formas" value={lancamentoFilters.formaPagamento}
                                     options={paymentForms.map(item => paymentOption(item))}
                                     onChange={formaPagamento => onLancamentoFiltersChange({ ...lancamentoFilters, formaPagamento })} />
                             </label>
@@ -330,7 +331,8 @@ export function ResourcePage({
                         <thead>
                             <tr>
                                 {columns.map(([key, label]) => (
-                                    <th key={key} className={columnClass(key)}>
+                                    <th key={key} className={columnClass(key)}
+                                        aria-sort={sortable && sort.key === key ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
                                         {sortable ? (
                                             <button
                                                 className={`sort-button ${sort.key === key ? "active" : ""}`}
@@ -346,7 +348,7 @@ export function ResourcePage({
                                         )}
                                     </th>
                                 ))}
-                                <th className="action-head" />
+                                <th className="action-head" aria-label="Ações" />
                             </tr>
                         </thead>
                         <tbody>
@@ -371,8 +373,8 @@ export function ResourcePage({
                                         if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onEdit(row); }
                                     }}
                                 >
-                                    {columns.map(([key]) => (
-                                        <td key={key} className={`${columnClass(key)} ${showSettlement ? "account-col-" + key : ""}`}>
+                                    {columns.map(([key, label]) => (
+                                        <td key={key} data-label={label} className={`${columnClass(key)} ${showSettlement ? "account-col-" + key : ""}`}>
                                             {key === "data_vencimento" && showSettlement && urgency ? (
                                                 <div className="account-due-date"><span>{formatValue(key, row[key])}</span><small className="due-label">{urgency.label}</small></div>
                                             ) : key === "descricao" && showSettlement ? (
@@ -474,7 +476,7 @@ export function ResourcePage({
                         </tbody>
                     </table>
                     {loading ? (
-                        <div className="table-loading">
+                        <div className="table-loading" role="status">
                             <span className="spinner" /> Carregando registros...
                         </div>
                     ) : (

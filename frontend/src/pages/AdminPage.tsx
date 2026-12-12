@@ -288,7 +288,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                 <th>E-mail</th>
                                 <th>Perfil</th>
                                 <th>Status</th>
-                                <th className="action-head" />
+                                <th className="action-head" aria-label="Ações" />
                             </tr>
                         </thead>
                         <tbody>
@@ -397,7 +397,7 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                 <th>Licença</th>
                                 <th>Vencimento</th>
                                 <th>Status</th>
-                                <th className="action-head" />
+                                <th className="action-head" aria-label="Ações" />
                             </tr>
                         </thead>
                         <tbody>
@@ -414,9 +414,9 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                         <b>{item.nome}</b>
                                     </td>
                                     <td>{item.cnpj || "—"}</td>
-                                    <td>{item.licenca_status === "ativa" ? "Ativa" : "Vencida"}</td>
-                                    <td>{formatDate(item.licenca_expira_em)}</td>
-                                    <td>{item.ativo ? "Ativa" : "Inativa"}</td>
+                                    <td data-label="Licença">{item.licenca_status === "ativa" ? "Ativa" : "Vencida"}</td>
+                                    <td data-label="Vencimento">{formatDate(item.licenca_expira_em)}</td>
+                                    <td data-label="Status">{item.ativo ? "Ativa" : "Inativa"}</td>
                                     <td className="row-actions">
                                         <button
                                             title="Editar empresa"

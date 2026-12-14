@@ -140,16 +140,17 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
         change(next); setQuery(null); setRequestedPage(1); setOpen(false); setActive(-1);
     }
     function keyboard(event: KeyboardEvent<HTMLInputElement>) {
-        if (event.key === "Escape") { event.preventDefault(); input.current?.setCustomValidity(""); setOpen(false); setQuery(null); setRequestedPage(1); }
+        if (event.key === "Escape" && open) { event.preventDefault(); setActive(-1); input.current?.setCustomValidity(""); setOpen(false); setQuery(null); setRequestedPage(1); }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault(); setOpen(true);
             setActive(index => Math.max(0, Math.min(matches.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
         }
         if (event.key === "Enter" && open) {
             event.preventDefault();
+            if (query && !matches.length && loadingOptions && !allowCustom) return;
             if (matches[active]) choose(matches[active][0]);
             else if (!allowCustom && matches.length) choose(matches[0][0]);
-            else { setOpen(false); setQuery(null); }
+            else { setOpen(false); setQuery(null); setActive(-1); setRequestedPage(1); }
         }
     }
     return <div ref={root} className="combobox">
@@ -170,7 +171,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             {(query ?? selectedLabel) && !disabled && <button type="button" className="search-clear combobox-clear" aria-label={"Limpar " + (label || "seleção")}
                 onClick={() => choose("")}><Icon name="close" size={15} /></button>}
             <button type="button" className="combobox-toggle" aria-label={"Abrir opções: " + (label || placeholder)} disabled={disabled}
-                onClick={() => { input.current?.focus(); setQuery(null); setOpen(!open); }}><Icon name="chevron" size={23} /></button>
+                onClick={() => { input.current?.focus(); setQuery(null); setActive(-1); setRequestedPage(1); setOpen(!open); }}><Icon name="chevron" size={23} /></button>
         </div>
         {open && !disabled && <div ref={results} popover="manual" className="combobox-results" style={columnStyle}>
             {optionColumns && matches.some(([, , cells]) => cells) && <div className="combobox-column-row combobox-column-heading" aria-hidden="true">

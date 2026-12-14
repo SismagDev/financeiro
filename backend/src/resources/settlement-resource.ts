@@ -7,10 +7,9 @@ import { requireEmpresa } from "../middlewares/empresa";
 import { formatarErroZod } from "../utils/zod";
 import { createSettlement, deleteSettlement, SettlementError, type SettlementKind, updateSettlement } from "../lancamentos/settlement.service";
 import { listRecords, listShape } from "./list.service";
-import { settlementAdjustmentShape, settlementConfirmationShape, type SettlementAdjustments, type SettlementConfirmation } from "../lancamentos/launch-values";
+import { positiveMoney as amount, settlementAdjustmentShape, settlementConfirmationShape, type SettlementAdjustments, type SettlementConfirmation } from "../lancamentos/launch-values";
 
 const uuid = z.string().uuid();
-const amount = z.coerce.number().positive();
 
 type CreateBody = SettlementConfirmation & SettlementAdjustments & { id?: string; lancamento_id: string; banco_id: string; forma_pagamento_id: string; valor: number; data_movimentacao?: string; data_recebimento?: string };
 type PatchBody = SettlementConfirmation & { banco_id?: string; forma_pagamento_id?: string; valor?: number; data_movimentacao?: string; data_recebimento?: string };

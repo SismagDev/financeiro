@@ -1,3 +1,4 @@
+import { persistUserChanges } from "../auth/auth.service";
 import { pool } from "../db";
 import { hashPassword } from "../utils/passwords";
 import type { UserRole } from "../auth/auth.types";
@@ -24,23 +25,9 @@ export async function createAdminUser(data: { nome: string; email: string; passw
 }
 
 export async function updateAdminUser(id: string, data: { nome?: string; email?: string; password?: string; role?: UserRole; ativo?: boolean }) {
-    const entries = Object.entries(data).filter(([, value]) => value !== undefined);
-    if (!entries.length) return null;
-    const values: unknown[] = [];
-    const set: string[] = [];
-    for (const [key, value] of entries) {
-        const column = key === "password" ? "password_hash" : key;
-        const normalized = key === "email" && typeof value === "string" ? value.toLowerCase().trim() : value;
-        values.push(key === "password" && typeof normalized === "string" ? await hashPassword(normalized) : normalized);
-        set.push(`${column} = $${values.length}`);
-    }
-    values.push(id);
-    const result = await pool.query<AdminUser>(
-        `UPDATE users SET ${set.join(", ")} WHERE id = $${values.length} RETURNING id, nome, email, role, ativo, created_at`,
-        values,
-    );
-    if (data.ativo === false || data.password !== undefined) await pool.query("DELETE FROM user_sessions WHERE sess->'user'->>'id' = $1", [id]);
-    return result.rows[0] ?? null;
+    const { password, ...fields } = data;
+    if (fields.email !== undefined) fields.email = fields.email.toLowerCase().trim();
+    return persistUserChanges(id, password === undefined ? fields : { ...fields, password_hash: await hashPassword(password) });
 }
 
 export async function deleteAdminUser(id: string) {

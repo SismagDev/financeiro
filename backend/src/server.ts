@@ -44,23 +44,22 @@ async function startServer() {
     app.disable("x-powered-by");
     app.use((_req, res, next) => {
         res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("X-Frame-Options", "DENY");
         next();
     });
 
-    app.use(
-        cors({
-            origin: (origin: any, cb: any) => {
-                if (!isProduction) {
-                    // dev: permite qualquer origem (mas retornando o origin exato, não "*")
-                    return cb(null, true);
-                }
-
-                // prod: só seu frontend
-                return cb(null, origin === process.env.FRONTEND_URL);
-            },
-            credentials: true,
-        }),
-    );
+    const allowedOrigin = (origin: string) => origin === process.env.FRONTEND_URL ||
+        (!isProduction && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin));
+    app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowedOrigin(origin)), credentials: true }));
+    app.use((req, res, next) => {
+        const origin = req.get("origin");
+        if (origin && !["GET", "HEAD", "OPTIONS"].includes(req.method) && !allowedOrigin(origin) &&
+            origin !== req.protocol + "://" + req.get("host")) {
+            return res.status(403).json({ message: "Origem não autorizada" });
+        }
+        next();
+    });
 
     app.use("/importacao/access", express.json({ limit: "12mb" }));
     app.use("/conciliacao/importar", express.json({ limit: "8mb" }));
@@ -89,12 +88,6 @@ async function startServer() {
         }),
     );
 
-    app.use(
-        express.text({
-            limit: "50mb",
-        }),
-    );
-
     app.use("/auth", authRoutes);
     app.use("/empresas", empresaRoutes);
     app.use("/pessoas", pessoasRoutes);
@@ -115,6 +108,15 @@ async function startServer() {
 
     app.get("/health", (_req, res) => {
         res.status(200).json({ status: "ok" });
+    });
+
+    app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+        if (res.headersSent) return next(error);
+        const status = error && typeof error === "object" && "status" in error ? error.status : null;
+        if (status === 413) return res.status(413).json({ message: "Conteúdo acima do limite permitido" });
+        if (typeof status === "number" && status >= 400 && status < 500)
+            return res.status(status).json({ message: "Requisição inválida" });
+        res.status(500).json({ message: "Erro interno ao processar a solicitação" });
     });
 
     // Warmup banco de dados

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const adjustmentSchema = z.coerce.number().finite().nonnegative().max(9999999999999.99).multipleOf(0.01);
+export const positiveMoney = adjustmentSchema.refine(value => value > 0, "Informe um valor positivo");
 export const customInstallmentsSchema = z.array(z.object({
     valor: adjustmentSchema.refine(value => value > 0, "Informe um valor positivo para a parcela"),
     data_vencimento: z.string().date(),
@@ -23,7 +24,7 @@ export function liquidValue(input: Amounts): number {
 }
 
 export function validateLaunchAmounts(input: Amounts) {
-    return z.object({ valor: z.coerce.number().finite().positive(), desconto: adjustmentSchema.default(0), acrescimo: adjustmentSchema.default(0) })
+    return z.object({ valor: positiveMoney, desconto: adjustmentSchema.default(0), acrescimo: adjustmentSchema.default(0) })
         .refine(value => liquidValue(value) >= 0, { path: ["desconto"], message: "O desconto não pode superar o valor com acréscimo" })
         .parse(input);
 }

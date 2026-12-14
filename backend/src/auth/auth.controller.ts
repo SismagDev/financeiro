@@ -6,7 +6,6 @@ import {
     deleteUserService,
     findUserByIdService,
     updateUserService,
-    destroyUserSessions,
 } from "./auth.service";
 import { userRoles } from "./auth.types";
 import z from "zod";
@@ -180,9 +179,6 @@ export async function update(req: Request, res: Response) {
 
         const result = await updateUserService(idUserAtualizar, updateData);
         if (!result) return res.status(400).json({ message: "Usuário não existe" });
-
-        // Remove user do cache
-        if (data.senha_nova) await destroyUserSessions(idUserAtualizar);
 
         return res.status(200).json({
             message: "user_updated",

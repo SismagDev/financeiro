@@ -83,10 +83,6 @@ export async function findUserByIdService(id: string): Promise<PublicUser | null
     return publicUser;
 }
 
-export async function destroyUserSessions(id: string) {
-    await pool.query("DELETE FROM user_sessions WHERE sess->'user'->>'id' = $1", [id]);
-}
-
 export async function deleteUserService(id: string) {
     const client = await pool.connect();
 
@@ -106,27 +102,25 @@ export async function deleteUserService(id: string) {
     }
 }
 
-export async function updateUserService(idUser: string, dados: any) {
-    // Pode atualizar nomente nome
-    const keys = Object.keys(dados);
+type UserChanges = Partial<Pick<UserRecord, "nome" | "email" | "password_hash" | "role" | "ativo">>;
 
-    if (keys.length === 0) {
-        throw new Error("Nenhum campo informado para atualizar.");
-    }
-
-    const setClause = keys.map((key, i) => `${key} = $${i + 1}`).join(", ");
-
-    const values = Object.values(dados);
-
-    const result = await pool.query<{ id: string }>(
-        `
-        UPDATE users
-        SET ${setClause}
-        WHERE id = $${keys.length + 1}
-        RETURNING id
-        `,
-        [...values, idUser],
+export async function persistUserChanges(id: string, data: UserChanges) {
+    const keys = (["nome", "email", "password_hash", "role", "ativo"] as const).filter(key => data[key] !== undefined);
+    if (!keys.length) return null;
+    const assignments = keys.map((key, index) => key + " = $" + (index + 1));
+    // Uma única instrução garante que a revogação e a alteração sejam atômicas.
+    const revoke = data.password_hash !== undefined || data.ativo === false;
+    const result = await pool.query<Omit<UserRecord, "password_hash">>(
+        `WITH changed AS (
+            UPDATE users SET ${assignments.join(", ")} WHERE id = $${keys.length + 1}
+            RETURNING id, nome, email, role, ativo, created_at
+        )${revoke ? ", revoked AS (DELETE FROM user_sessions WHERE sess->'user'->>'id' IN (SELECT id::text FROM changed))" : ""}
+        SELECT * FROM changed`,
+        [...keys.map(key => data[key]), id],
     );
+    return result.rows[0] ?? null;
+}
 
-    return result.rows[0]?.id ?? null;
+export async function updateUserService(id: string, data: Pick<UserChanges, "nome" | "email" | "password_hash">) {
+    return (await persistUserChanges(id, data))?.id ?? null;
 }

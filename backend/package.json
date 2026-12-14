@@ -42,5 +42,10 @@
   "allowScripts": {
     "argon2@0.44.0": true,
     "esbuild@0.28.2": true
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "^11.0.12"
+    }
   }
 }

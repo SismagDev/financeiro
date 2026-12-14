@@ -118,6 +118,14 @@ async function run() {
         assert.equal((await request("/lancamentos", "POST", { ...base, tipo: "receber", plano_conta_id: newPlan.body.id })).status, 400);
         const apiAccount = await request("/lancamentos", "POST", { ...base, tipo: "pagar", plano_conta_id: newPlan.body.id });
         assert.equal(apiAccount.status, 201);
+        const path = "/lancamentos/" + apiAccount.body.id;
+        assert.equal((await request(path, "PATCH", { tipo: "receber" })).status, 400);
+        assert.equal((await request(path, "PATCH", { plano_conta_id: planIds.receber })).status, 400);
+        assert.equal((await request(path, "PATCH", { valor: 1.005 })).status, 400);
+        assert.equal((await request(path + "/baixar", "POST", { forma_pagamento_id: form, valor: 1.005 })).status, 400);
+        assert.equal((await get(apiAccount.body.id)).tipo, "pagar");
+        for (const status of ["pago", "parcial"])
+            assert.equal((await request("/lancamentos", "POST", { ...base, tipo: "pagar", status })).status, 400);
         assert.equal((await request(`/lancamentos/${apiAccount.body.id}/baixar`, "POST", { forma_pagamento_id: form, valor: 30 })).status, 201);
         assert.equal((await request(`/lancamentos/${apiAccount.body.id}/baixar`, "POST", { forma_pagamento_id: form, valor: 80, acrescimo_confirmado: -1, saldo_confirmado: 70 })).status, 400);
         assert.equal((await request(`/lancamentos/${apiAccount.body.id}/baixar`, "POST", { forma_pagamento_id: form, valor: 80, acrescimo_confirmado: 10, saldo_confirmado: 100 })).status, 409);

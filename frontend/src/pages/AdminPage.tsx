@@ -2,7 +2,7 @@ import { DateInput } from "../components/DateInput";
 import { useMessageBox } from "../hooks/useMessageBox";
 import { SearchInput } from "../components/SearchInput";
 import { Combobox } from "../components/Combobox";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../components/Icon";
 import type { ComboboxColumn, OptionLoader, User } from "../types";
 import { optionWithColumns } from "../utils/combobox-options";
@@ -35,6 +35,8 @@ export function AdminPage({ user, request, onLogout }: Props) {
     const [users, setUsers] = useState<AdminUser[]>([]);
     const [companies, setCompanies] = useState<Company[]>([]);
     const [companyId, setCompanyId] = useState("");
+    const linkVersion = useRef(0);
+    const [linkState, setLinkState] = useState<"loading" | "ready" | "saving" | "error">("loading");
     const [companyUsers, setCompanyUsers] = useState<AdminUser[]>([]);
     const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
     const [creatingUser, setCreatingUser] = useState(false);
@@ -46,11 +48,12 @@ export function AdminPage({ user, request, onLogout }: Props) {
     const [companySearch, setCompanySearch] = useState("");
     const [error, setError] = useState("");
     const userColumns: ComboboxColumn[] = [{ label: "Usuário", weight: 1 }, { label: "E-mail", weight: 1.7 }];
+    const linkedIds = useMemo(() => new Set(companyUsers.map(item => item.id)), [companyUsers]);
     const loadUserOptions = useCallback<OptionLoader>(async (_source, query) => {
         const result = await request("/admin/users?" + new URLSearchParams({ opcoes: "true", busca: query }));
-        return { options: (result.data as AdminUser[]).filter(item => item.role !== "admin" && !companyUsers.some(linked => linked.id === item.id))
+        return { options: (result.data as AdminUser[]).filter(item => item.role !== "admin" && !linkedIds.has(item.id))
             .map(item => optionWithColumns(item.id, [item.nome, item.email])), hasMore: false };
-    }, [request, companyUsers]);
+    }, [request, linkedIds]);
     const load = useCallback(async () => {
         const [usersResult, companiesResult] = await Promise.all([
             request("/admin/users"),
@@ -59,11 +62,17 @@ export function AdminPage({ user, request, onLogout }: Props) {
         setUsers(usersResult.data as AdminUser[]);
         setCompanies(companiesResult.data as Company[]);
     }, [request]);
-    const loadCompanyUsers = useCallback(async () => {
-        if (!companyId) return;
-        const result = await request(`/admin/companies/${companyId}/users`);
-        setCompanyUsers(result.data as AdminUser[]);
-    }, [companyId, request]);
+    async function loadCompanyUsers(id: string) {
+        const version = ++linkVersion.current;
+        try {
+            const result = await request(`/admin/companies/${id}/users`);
+            if (version !== linkVersion.current) return;
+            setCompanyUsers(result.data as AdminUser[]);
+            setLinkState("ready");
+        } catch {
+            if (version === linkVersion.current) setLinkState("error");
+        }
+    }
     useEffect(() => {
         void (async () => {
             try {
@@ -73,15 +82,6 @@ export function AdminPage({ user, request, onLogout }: Props) {
             }
         })();
     }, [load]);
-    useEffect(() => {
-        void (async () => {
-            try {
-                await loadCompanyUsers();
-            } catch {
-                setError("Não foi possível carregar os usuários da empresa.");
-            }
-        })();
-    }, [loadCompanyUsers]);
     const selectedCompany = companies.find((item) => item.id === companyId);
     const visibleUsers = users.filter((item) => item.nome.toLowerCase().includes(userSearch.toLowerCase()));
     const visibleCompanies = companies.filter((item) =>
@@ -179,26 +179,22 @@ export function AdminPage({ user, request, onLogout }: Props) {
             setError(reason instanceof Error ? reason.message : "Não foi possível excluir o usuário.");
         }
     }
-    async function linkUser() {
-        if (!companyId || !linkUserId) return;
+    async function changeLink(remove?: AdminUser) {
+        if (!companyId || (!remove && !linkUserId) || linkState !== "ready") return;
+        const version = ++linkVersion.current;
+        setLinkState("saving");
+        setError("");
         try {
-            await request(`/admin/companies/${companyId}/users`, {
-                method: "POST",
-                body: JSON.stringify({ userId: linkUserId, perfil: "comum" }),
-            });
+            const path = `/admin/companies/${companyId}/users`;
+            if (remove) await request(path + "/" + remove.id, { method: "DELETE" });
+            else await request(path, { method: "POST", body: JSON.stringify({ userId: linkUserId, perfil: "comum" }) });
+            if (version !== linkVersion.current) return;
             setLinkUserId("");
-            await loadCompanyUsers();
+            await loadCompanyUsers(companyId);
         } catch (reason) {
-            setError(reason instanceof Error ? reason.message : "Não foi possível vincular o usuário.");
-        }
-    }
-    async function unlinkUser(item: AdminUser) {
-        if (!companyId) return;
-        try {
-            await request(`/admin/companies/${companyId}/users/${item.id}`, { method: "DELETE" });
-            await loadCompanyUsers();
-        } catch (reason) {
-            setError(reason instanceof Error ? reason.message : "Não foi possível remover o vínculo.");
+            if (version !== linkVersion.current) return;
+            setLinkState("ready");
+            setError(reason instanceof Error ? reason.message : "Não foi possível atualizar o vínculo.");
         }
     }
     return (
@@ -406,6 +402,11 @@ export function AdminPage({ user, request, onLogout }: Props) {
                                     key={item.id}
                                     className={`${item.id === companyId ? "selected-company" : ""} ${!item.ativo ? "inactive-company" : ""}`}
                                     onClick={() => {
+                                        if (item.id === companyId) return;
+                                        void loadCompanyUsers(item.id);
+                                        setLinkUserId("");
+                                        setCompanyUsers([]);
+                                        setLinkState("loading");
                                         setCompanyId(item.id);
                                         setLicenseDate(dateInput(item.licenca_expira_em));
                                     }}
@@ -465,24 +466,26 @@ export function AdminPage({ user, request, onLogout }: Props) {
                         </form>
                         <b>Usuários vinculados</b>
                         <div className="admin-link-user">
-                            <Combobox key={companyId} label="Vincular usuário" placeholder="Vincular usuário" value={linkUserId} onChange={setLinkUserId}
+                            <Combobox key={companyId} disabled={linkState !== "ready"} label="Vincular usuário" placeholder="Vincular usuário" value={linkUserId} onChange={setLinkUserId}
                                 source="usuarios" loadOptions={loadUserOptions} columns={userColumns}
-                                options={users.filter(item => item.role !== "admin" && !companyUsers.some(linked => linked.id === item.id))
+                                options={users.filter(item => item.role !== "admin" && !linkedIds.has(item.id))
                                     .map(item => optionWithColumns(item.id, [item.nome, item.email]))} />
                             <button
                                 className="button button-primary"
-                                onClick={() => void linkUser()}
-                                disabled={!linkUserId}
+                                onClick={() => void changeLink()}
+                                disabled={!linkUserId || linkState !== "ready"}
                             >
                                 Vincular
                             </button>
                         </div>
-                        {companyUsers.length ? (
+                        {linkState === "loading" ? <p role="status">Carregando vínculos…</p> :
+                            linkState === "error" ? <p role="alert">Falha ao carregar vínculos. <button className="link-button" onClick={() => void loadCompanyUsers(companyId)}>Tentar novamente</button></p> :
+                            companyUsers.length ? (
                             <ul>
                                 {companyUsers.map((item) => (
                                     <li key={item.id}>
                                         {item.nome} · {item.email} · {item.ativo ? "Ativo" : "Inativo"}
-                                        <button className="link-button" onClick={() => void unlinkUser(item)}>
+                                        <button className="link-button" disabled={linkState !== "ready"} onClick={() => void changeLink(item)}>
                                             Remover vínculo
                                         </button>
                                     </li>

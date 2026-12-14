@@ -299,15 +299,44 @@ function Resources({request,onTransfer,onSettings,dados,movements}:{request:Requ
     const [transferMovement, setTransferMovement] = useState('');
     const availableMovements = movements.filter(movement => Number(movement.disponivel) > 0);
     useEffect(()=>{let active=true;void request<typeof rows>('/recursos').then(r=>{if(active)setRows(r);}).catch(e=>{if(active)setError((e as Error).message);});return()=>{active=false;};},[request]);
-    useEffect(()=>{let active=true;void Promise.all([request<typeof sources>('/origens?busca='+encodeURIComponent(filter)),request<typeof transfers>('/transferencias')]).then(([s,t])=>{if(active){setSources(s);setTransfers(t);}}).catch(e=>{if(active)setError((e as Error).message);});return()=>{active=false;};},[request,filter]);
-    async function perform(action:()=>Promise<unknown>){setBusy(true);setError('');try{await action();setRows(await request<typeof rows>('/recursos'));setTransfers(await request<typeof transfers>('/transferencias'));setNotice('Operação registrada.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+    useEffect(() => {
+        let active = true;
+        void request<typeof transfers>('/transferencias').then(result => {
+            if (active) setTransfers(result);
+        }).catch(e => { if (active) setError((e as Error).message); });
+        return () => { active = false; };
+    }, [request]);
+    useEffect(() => {
+        let active = true;
+        const timer = window.setTimeout(() => {
+            void request<typeof sources>('/origens?busca=' + encodeURIComponent(filter)).then(result => {
+                if (active) setSources(result);
+            }).catch(e => { if (active) setError((e as Error).message); });
+        }, filter ? 200 : 0);
+        return () => { active = false; window.clearTimeout(timer); };
+    }, [request, filter]);
+    async function perform(action: () => Promise<unknown>) {
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        setNotice('');
+        try {
+            await action();
+            setNotice('Operação registrada.');
+            const [resources, updated] = await Promise.all([request<typeof rows>('/recursos'), request<typeof transfers>('/transferencias')]);
+            setRows(resources);
+            setTransfers(updated);
+        } catch (e) {
+            setError((e as Error).message);
+        } finally { setBusy(false); }
+    }
     return <section className="panel record-form"><ReconciliationHelp as="h2" title="Recursos controlados">
             <AcquirerTransitHelp/>
             <p>Use <strong>Identificar recursos já recebidos no Caixa Diário / Contas</strong> para associar uma baixa ao caixa físico ou ao trânsito.</p>
             <button type="button" className="button button-secondary" onClick={onSettings}>Abrir configurações da conciliação</button>
         </ReconciliationHelp><p>Saldos dependem de abertura conferida e da classificação explícita das baixas do Caixa Diário. Ausência de abertura significa saldo real não verificado.</p>{error&&<p className="inline-error">{error}</p>}{notice&&<p className="inline-success">{notice}</p>}{rows.map(r=><article className="recon-row" key={r.id}><b>{r.nome} · {r.tipo}</b><p>Saldo controlado: {r.saldo_centavos===null?'Não verificado':money(r.saldo_centavos)} · Movimento desde a abertura: {money(r.movimento_centavos)}</p></article>)}
         <details><summary>Identificar recursos já recebidos no Caixa Diário / Contas</summary><p>Associe uma baixa existente ao caixa físico ou ao trânsito da adquirente. Isso não cria receita nem altera o valor ou a data da baixa. A Gestão de Caixa passa a identificar esse recurso no local escolhido.</p>
-        <form onSubmit={e=>{e.preventDefault();void perform(async()=>{await request('/origens',{recebimento_id:source,local_id:local});setSources(s=>s.filter(r=>r.id!==source));setSource('');});}}><div className="form-grid"><label className="form-field">Buscar descrição<SearchInput value={filter} onChange={setFilter}/></label><label className="form-field full-field">Recebimento existente (100 mais recentes da busca)<Combobox label="Recebimento de origem" required value={source} onChange={setSource} columns={movementColumns} options={sources.map(s=>optionWithColumns(s.id,[date(s.data),s.descricao,money(Number(s.valor)*100)]))}/></label><label className="form-field">Local correto<Combobox label="Local do recurso" required value={local} onChange={setLocal} options={dados.locais.filter(l=>l.tipo!=='banco').map(l=>[l.id,l.nome])}/></label></div><button className="button button-secondary" disabled={busy||!source||!local}>Confirmar classificação</button></form></details>
+        <form onSubmit={e=>{e.preventDefault();void perform(async()=>{await request('/origens',{recebimento_id:source,local_id:local});setSources(s=>s.filter(r=>r.id!==source));setSource('');});}}><div className="form-grid"><label className="form-field">Buscar descrição<SearchInput value={filter} onChange={value=>{setFilter(value);setSource('');setSources([]);}}/></label><label className="form-field full-field">Recebimento existente (100 mais recentes da busca)<Combobox label="Recebimento de origem" required value={source} onChange={setSource} columns={movementColumns} options={sources.map(s=>optionWithColumns(s.id,[date(s.data),s.descricao,money(Number(s.valor)*100)]))}/></label><label className="form-field">Local correto<Combobox label="Local do recurso" required value={local} onChange={setLocal} options={dados.locais.filter(l=>l.tipo!=='banco').map(l=>[l.id,l.nome])}/></label></div><button className="button button-secondary" disabled={busy||!source||!local}>Confirmar classificação</button></form></details>
         <ReconciliationHelp title="Transferências e repasses">
             <p>Em <strong>Nova transferência</strong>, informe a data em que o dinheiro saiu e confirme a entrada quando ele chegar ao destino.</p>
             <p>Ao vincular um recebível de cartão ao depósito, a Central registra o repasse para o banco.</p>

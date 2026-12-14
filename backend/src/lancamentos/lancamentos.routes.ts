@@ -7,7 +7,6 @@ import {
     createResourceRouter,
     filterText,
     optionalDate,
-    optionalMoney,
     optionalText,
     strictObject,
     text,
@@ -18,7 +17,7 @@ import { createSettlement, SettlementError } from "./settlement.service";
 
 import { createLaunches, updateLaunch } from "./lancamentos.service";
 import { createDailyCash, dailyCashSchema } from "../caixa/caixa-diario.service";
-import { adjustmentSchema, customInstallmentsSchema, settlementAdjustmentShape, settlementConfirmationShape } from "./launch-values";
+import { positiveMoney, adjustmentSchema, customInstallmentsSchema, settlementAdjustmentShape, settlementConfirmationShape } from "./launch-values";
 
 const competencia = z.string().date()
     .refine(value => value.endsWith("-01"), "A competência deve ser o primeiro dia do mês")
@@ -27,7 +26,7 @@ const competencia = z.string().date()
 const tipo = z.enum(["pagar", "receber"]);
 const status = z.enum(["pendente", "parcial", "pago", "cancelado"]);
 const data = z.string().date();
-const valor = z.coerce.number().positive();
+const valor = positiveMoney;
 const numDoc = z.string().trim().max(100).transform(value => value || null).nullable().optional();
 const schema = {
     table: "lancamentos",
@@ -70,7 +69,7 @@ const schema = {
         descricao: optionalText(),
         num_doc: numDoc,
         observacoes: z.string().trim().max(5000).nullable().optional(),
-        valor: optionalMoney,
+        valor: positiveMoney.optional(),
         desconto: adjustmentSchema.optional(),
         acrescimo: adjustmentSchema.optional(),
         tipo: tipo.optional(),
@@ -132,7 +131,7 @@ for (const [path, validator] of [["/", createSchema], ["/parcelado", installment
 
 router.post("/:id/baixar", writeAccess, async (req: Request, res: Response) => {
     const id = z.string().uuid().safeParse(req.params.id);
-    const body = z.object({ id: z.uuidv4().optional(), banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: z.coerce.number().positive(), data: data.optional(), ...settlementConfirmationShape, ...settlementAdjustmentShape }).strict().safeParse(req.body);
+    const body = z.object({ id: z.uuidv4().optional(), banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: positiveMoney, data: data.optional(), ...settlementConfirmationShape, ...settlementAdjustmentShape }).strict().safeParse(req.body);
     if (!id.success) return res.status(400).json({ message: "ID inválido" });
     if (!body.success) return res.status(400).json(formatarErroZod(body.error));
 
@@ -169,7 +168,7 @@ router.patch("/:id", writeAccess, async (req: Request, res: Response) => {
     const id = z.string().uuid().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ message: "ID inválido" });
     const parsed = schema.patch.extend({ baixas_pendentes: z.array(z.object({
-        id: z.string().uuid(), banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: adjustmentSchema.refine(value => value > 0),
+        id: z.string().uuid(), banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: positiveMoney,
         data, ...settlementAdjustmentShape,
     }).strict()).max(500).refine(rows => new Set(rows.map(row => row.id)).size === rows.length, "Baixas repetidas").optional() }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json(formatarErroZod(parsed.error));

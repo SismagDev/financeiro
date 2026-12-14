@@ -34,6 +34,8 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
         validateLaunchAmounts(input);
         if (isHistoricalRecord(empresaId, "formas_pagamento", input.forma_pagamento_id))
             throw new SettlementError("Forma de pagamento reservada à importação");
+        if (input.status === "parcial")
+            throw new SettlementError("Registre a baixa para definir a situação de pagamento da conta.");
         const parcelas = input.parcelas ?? 1;
         const personalizadas = input.parcelas_personalizadas ? customInstallmentsSchema.parse(input.parcelas_personalizadas) : undefined;
         if (personalizadas && personalizadas.length !== parcelas)
@@ -45,7 +47,7 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
             if (!input[field]) continue;
             if (isHistoricalRecord(empresaId, table, input[field]) && !(transactionClient && importId))
                 throw new SettlementError("Cadastro reservado à importação");
-            const result = await client.query(`SELECT 1 FROM ${table} WHERE empresa_id = $1 AND id = $2${field === "plano_conta_id" ? " AND tipo IN ('ambos', $3)" : ""}`,
+            const result = await client.query(`SELECT 1 FROM ${table} WHERE empresa_id = $1 AND id = $2${field === "plano_conta_id" ? " AND tipo IN ('ambos', $3) FOR SHARE" : ""}`,
                 field === "plano_conta_id" ? [empresaId, input[field], input.tipo] : [empresaId, input[field]]);
             if (!result.rowCount) throw new SettlementError("Uma referência não existe ou pertence a outra empresa" + (field === "plano_conta_id" ? ", ou o plano é incompatível com o tipo da conta" : ""));
         }
@@ -68,6 +70,8 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
             const amount = personalizada?.valor ?? (base + (index < totalCentavos % parcelas ? 1 : 0)) / 100;
             const desconto = discountAt(index), acrescimo = surchargeAt(index);
             const net = liquidValue(validateLaunchAmounts({ valor: amount, desconto, acrescimo }));
+            if (input.status === "pago" && !input.forma_pagamento_id && net > 0)
+                throw new SettlementError("Registre a baixa para marcar a conta como paga.");
             const result = await client.query<{ id: string }>(
                 `INSERT INTO lancamentos
                     (empresa_id, descricao, valor, tipo, data_vencimento, pessoa_id, banco_id,
@@ -76,7 +80,7 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
                 [empresaId, input.descricao, amount.toFixed(2), input.tipo, due.toISOString().slice(0, 10),
                     input.pessoa_id ?? null, input.banco_id ?? null, grupoId, grupoId ? index + 1 : null, grupoId ? parcelas : null,
                     `${installmentCompetence(input.competencia ?? input.data_vencimento, index)}T00:00:00Z`,
-                    input.plano_conta_id ?? null, input.status === "cancelado" ? "cancelado" : net === 0 ? "pago" : input.status ?? "pendente",
+                    input.plano_conta_id ?? null, input.status === "cancelado" ? "cancelado" : net === 0 ? "pago" : "pendente",
                     input.observacoes ?? null, input.num_doc ?? null, desconto.toFixed(2), acrescimo.toFixed(2), importId ?? (index === 0 ? input.id : undefined) ?? randomUUID(), input.tipo_caixa_diario_id ?? null],
             );
             if (!result.rows[0]) throw new SettlementError("Conta já registrada. Consulte a listagem antes de continuar.", 409);
@@ -100,8 +104,8 @@ export async function updateLaunch(empresaId: string, id: string, input: Partial
     const client = await pool.connect();
     try {
         await client.query("BEGIN");
-        const found = await client.query<{ valor: string; desconto: string; acrescimo: string; tipo: "pagar" | "receber"; status: string }>(
-            "SELECT valor, desconto, acrescimo, tipo, status FROM lancamentos WHERE empresa_id = $1 AND id = $2 FOR UPDATE", [empresaId, id]);
+        const found = await client.query<{ valor: string; desconto: string; acrescimo: string; tipo: "pagar" | "receber"; plano_conta_id: string | null; status: string }>(
+            "SELECT valor, desconto, acrescimo, tipo, status, plano_conta_id FROM lancamentos WHERE empresa_id = $1 AND id = $2 FOR UPDATE", [empresaId, id]);
         const previous = found.rows[0];
         if (!previous) throw new SettlementError("Registro não encontrado", 404);
         const net = liquidValue(validateLaunchAmounts({ ...previous, ...input }));
@@ -116,8 +120,15 @@ export async function updateLaunch(empresaId: string, id: string, input: Partial
         for (const [field, table] of [["pessoa_id", "pessoas"], ["banco_id", "bancos"], ["plano_conta_id", "planos_contas"]] as const) {
             if (!input[field]) continue;
             if (isHistoricalRecord(empresaId, table, input[field])) throw new SettlementError("Cadastro reservado à importação");
+            if (field === "plano_conta_id") continue;
             if (!(await client.query(`SELECT 1 FROM ${table} WHERE empresa_id = $1 AND id = $2`, [empresaId, input[field]])).rowCount)
                 throw new SettlementError("Uma referência não existe ou pertence a outra empresa");
+        }
+        const plan = input.plano_conta_id === undefined ? previous.plano_conta_id : input.plano_conta_id;
+        if (plan && (input.plano_conta_id !== undefined || input.tipo && input.tipo !== previous.tipo)) {
+            const valid = await client.query("SELECT 1 FROM planos_contas WHERE empresa_id = $1 AND id = $2 AND tipo IN ('ambos', $3) FOR SHARE",
+                [empresaId, plan, input.tipo ?? previous.tipo]);
+            if (!valid.rowCount) throw new SettlementError("Plano de contas inexistente ou incompatível com o tipo da conta");
         }
         const { baixas_pendentes = [], ...fields } = input;
         const entries = Object.entries(fields).filter(([, value]) => value !== undefined);

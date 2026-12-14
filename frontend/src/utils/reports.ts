@@ -123,7 +123,8 @@ export function printReport(report: Report, receipt = false) {
     target.title = report.title;
     const style = target.createElement("style");
     style.textContent = `@page { size: ${receipt ? "A4" : "A4 landscape"}; margin: 12mm }
-        body { font: 11px/1.4 system-ui, sans-serif; color: #17373d; font-variant-numeric: tabular-nums }
+        body { font: 11px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #17373d; font-variant-numeric: tabular-nums }
+        h1, th, strong, b { font-weight: 600 }
         h1 { font-size: 19px; border-bottom: 2px solid #06766d; padding-bottom: 6px; margin: 0 }
         p { color: #3c595e } th { background: #edf4f4; color: #0e3d44; overflow-wrap: normal }
         table { font: inherit; color: inherit; font-variant-numeric: tabular-nums; border-collapse: collapse; width: 100%; margin-top: 16px }

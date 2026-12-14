@@ -23,7 +23,7 @@
 .eyebrow {
     font-size: 10px;
     letter-spacing: 1.3px;
-    font-weight: 700;
+    font-weight: 600;
 }
 .muted {
     color: #98a19d;
@@ -91,7 +91,7 @@
     width: min(390px, 100%);
 }
 .auth-card h2 {
-    font: 700 30px var(--font);
+    font: 600 30px var(--font);
     letter-spacing: -1px;
     margin: 12px 0 7px;
 }
@@ -108,7 +108,7 @@
     gap: 8px;
     color: #394842;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
     margin-bottom: 17px;
 }
 .auth-card input,
@@ -147,7 +147,7 @@
     justify-content: center;
     gap: 9px;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     transition:
         transform 0.16s,
         background 0.16s,
@@ -186,7 +186,7 @@
     border: 0;
     background: none;
     color: #276449;
-    font-weight: 700;
+    font-weight: 600;
     padding: 3px 4px;
 }
 .auth-secure {
@@ -494,7 +494,7 @@
     display: grid;
     place-items: center;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     flex: 0 0 30px;
 }
 .profile-info b {
@@ -633,7 +633,7 @@
     margin-bottom: var(--page-heading-bottom);
 }
 .page-heading h1 {
-    font: 700 28px/1.25 var(--font);
+    font: 600 28px/1.25 var(--font);
     letter-spacing: -1.1px;
     margin: 0 0 var(--page-title-gap);
     color: #21312b;
@@ -696,7 +696,7 @@
     display: block;
     margin-top: 14px;
     color: #26372f;
-    font: 700 23px var(--font);
+    font: 600 23px var(--font);
     letter-spacing: -0.9px;
 }
 .summary-main strong {
@@ -765,7 +765,7 @@
     gap: 14px;
 }
 .panel-heading h2 {
-    font: 700 14px var(--font);
+    font: 600 14px var(--font);
     margin: 0;
     color: #273831;
 }
@@ -929,7 +929,7 @@
     background: none;
     color: #2d684b;
     font-size: 10px;
-    font-weight: 700;
+    font-weight: 600;
 }
 .link-button span {
     margin-left: 5px;
@@ -1028,7 +1028,7 @@ tbody td:first-child b {
     text-align: right;
 }
 .amount-cell {
-    font-weight: 700;
+    font-weight: 600;
     color: #40544a !important;
     font-variant-numeric: tabular-nums;
 }
@@ -1150,7 +1150,7 @@ tbody td:first-child b {
     color: #689276;
 }
 .empty-state > b {
-    font: 700 13px var(--font);
+    font: 600 13px var(--font);
 }
 .empty-state p {
     max-width: 340px;
@@ -1204,7 +1204,7 @@ tbody td:first-child b {
     border-bottom: 1px solid var(--panel-border);
 }
 .modal-head h2 {
-    font: 700 20px var(--font);
+    font: 600 20px var(--font);
     letter-spacing: -0.6px;
     margin: 7px 0 0;
     color: #26362e;
@@ -1351,7 +1351,7 @@ tbody td:first-child b {
     color: #4a8059;
 }
 .onboarding-card h1 {
-    font: 700 31px/1.2 var(--font);
+    font: 600 31px/1.2 var(--font);
     letter-spacing: -1.1px;
     margin: 11px 0;
     color: #24352c;
@@ -1520,7 +1520,7 @@ tbody td:first-child b {
     background: var(--paper);
     color: var(--accent);
     font-size: 10px;
-    font-weight: 700;
+    font-weight: 600;
 }
 .settle-row-button:hover {
     background: var(--accent-soft);
@@ -1711,7 +1711,7 @@ tbody td:first-child b {
 .notification-value {
     color: #40574a;
     font-size: 10px;
-    font-weight: 700;
+    font-weight: 600;
     white-space: nowrap;
 }
 .notification-empty {
@@ -2063,7 +2063,7 @@ tbody td:first-child b {
     background: transparent;
     color: inherit;
     font: inherit;
-    font-weight: 700;
+    font-weight: 600;
     cursor: pointer;
     padding: 8px 0;
 }
@@ -2153,7 +2153,7 @@ tbody td:first-child b {
 .installment-options legend {
     color: #536159;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     padding: 0 4px;
 }
 .value-mode {
@@ -2301,7 +2301,7 @@ tbody td:first-child b {
     gap: 6px;
     color: #536159;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 .admin-user-form input,
 .admin-user-form select,
@@ -2363,7 +2363,7 @@ tbody td:first-child b {
     gap: 6px;
     color: #536159;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 .admin-company-form input,
 .admin-link-user select {
@@ -2407,7 +2407,7 @@ tbody td:first-child b {
     gap: 6px;
     color: #536159;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 .admin-license-form input {
     height: 38px;
@@ -2716,7 +2716,7 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .account-reference-fields > .form-field { grid-column: auto; min-width: 0; }
 @media (max-width: 700px) { .account-reference-fields { grid-template-columns: minmax(0, 1fr); } }
 
-.company-filter { display: flex; flex-direction: column; gap: 6px; min-width: 180px; max-width: 320px; font-size: 12px; font-weight: 600; color: #657267; }
+.company-filter { display: flex; flex-direction: column; gap: 6px; min-width: 180px; max-width: 320px; font-size: 12px; font-weight: 400; color: #657267; }
 .company-filter select, .company-form-field select { width: 100%; min-height: 42px; padding: 10px 40px 10px 12px; border: 1px solid #dce5de; border-radius: 10px; background: #fff; color: #263c2d; font: inherit; cursor: pointer; appearance: none; }
 .company-select-control { display: block; position: relative; width: 100%; }
 .company-select-control > svg { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: #466353; }
@@ -2786,10 +2786,10 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .account-value-summary { display: grid; gap: 8px; margin: 0 0 20px; }
 .account-value-summary > div { display: flex; justify-content: space-between; gap: 16px; }
 .account-value-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
-.account-value-summary .net-value { border-top: 1px solid #e2e8f0; padding-top: 10px; font-weight: 700; }
+.account-value-summary .net-value { border-top: 1px solid #e2e8f0; padding-top: 10px; font-weight: 600; }
 
 .dashboard-year-filter { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; flex-wrap: wrap; }
-.dashboard-year-filter label { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
+.dashboard-year-filter label { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 400; }
 .dashboard-year-filter input { width: 100px; padding: 9px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: #fff; }
 .dashboard-year-filter > span { max-width: 650px; font-size: 12px; color: #52675b; line-height: 1.5; }
 .account-edit-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
@@ -2844,7 +2844,7 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .installment-preview :is(th, td) { padding: 9px 8px; white-space: nowrap; text-align: left; }
 .installment-preview td { border-bottom: 1px solid var(--panel-border); color: #536159; }
 .installment-preview tbody tr:nth-child(even) { background: #f6f8f6; }
-.installment-preview td:last-child { color: #315541; text-align: right; font-weight: 700; }
+.installment-preview td:last-child { color: #315541; text-align: right; font-weight: 600; }
 .installment-preview-empty { padding: 16px 10px; background: #fff; color: #727f76; font-size: 13px; line-height: 1.5; border-radius: 6px; }
 .account-create-modal .immediate-settlement { margin: 4px 0 0; }
 .account-create-modal .company-form-field { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; padding-bottom: 10px; margin-bottom: 12px; }

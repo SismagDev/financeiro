@@ -2588,7 +2588,7 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 }
 
 /* A página reserva somente a faixa de ícones; a expansão é sobreposta. */
-@media (min-width: 821px) and (max-width: 1599px) and (hover: hover) {
+@media (width > 820px) and (hover: hover) {
     .sidebar { width: var(--sidebar-rail); flex-basis: var(--sidebar-rail); overflow: hidden; transition: width var(--sidebar-duration) ease-in-out, box-shadow var(--sidebar-duration) ease-in-out; }
     .main-area { margin-left: var(--sidebar-rail); }
     .sidebar:hover, .sidebar:has(:focus-visible), .sidebar.company-menu-open { width: var(--sidebar-expanded); box-shadow: 10px 0 24px #12332626; }

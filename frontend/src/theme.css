@@ -104,7 +104,7 @@ button:disabled { cursor: not-allowed; }
 .company-dropdown { top: 118px; max-height: calc(100dvh / var(--app-zoom, 1) - 134px); overflow: auto; box-shadow: var(--popover-shadow); }
 .company-option, .add-company { font-size: 13px; }
 .profile-button { padding-inline: 6px; }
-@media (min-width: 821px) and (max-width: 1599px) and (hover: hover) {
+@media (width > 820px) and (hover: hover) {
     .sidebar .sidebar-brand { padding-left: 4px; }
     .sidebar .nav-label::before { content: ""; height: 1px; background: #ffffff25; }
     .sidebar:is(:hover, :has(:focus-visible), .company-menu-open) .nav-label::before { display: none; }

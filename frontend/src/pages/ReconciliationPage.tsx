@@ -265,7 +265,7 @@ function Workspace({company}:{company:Company}) {
                     <p>O período usa a data da baixa ou, para contas em aberto, o vencimento. Para localizar uma conta mais antiga em aberto, amplie o período dos registros.</p>
                 </>:<>
                     <p>Recebível é o valor da venda que a adquirente deve repassar. Compare o líquido, já descontadas as taxas, com o depósito. Um depósito pode reunir várias vendas.</p>
-                    <p>Antes do primeiro vínculo, crie o <strong>Trânsito da adquirente</strong> em <strong>Configurações → Locais de recursos</strong>.</p>
+                    <p>Ao vincular o depósito, o repasse é registrado do trânsito da adquirente para a conta bancária. O trânsito é criado automaticamente.</p>
                     <button type="button" className="button button-secondary" onClick={()=>setModal('config')}>Abrir configurações da conciliação</button>
                 </>}
             </ReconciliationHelp>

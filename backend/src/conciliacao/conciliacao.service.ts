@@ -190,13 +190,15 @@ export async function vincular(empresa: string, usuario: string, alocacoes: z.in
         for(const a of alocacoes) {
             const link=await inserirVinculo(client,empresa,usuario,a);
             if(a.cartao_id) {
-                const card=(await client.query('SELECT adquirente_id FROM conciliacao_cartoes WHERE empresa_id=$1 AND id=$2',[empresa,a.cartao_id])).rows[0];
-                const origem=(await client.query("SELECT id FROM conciliacao_locais WHERE empresa_id=$1 AND adquirente_id=$2 AND tipo='adquirente'",[empresa,card.adquirente_id])).rows[0];
-                if(!origem) error('Cadastre um local de trânsito para esta adquirente antes de conciliar o repasse');
+                const card=(await client.query<{adquirente_id:string;nome:string;transito_id:string|null}>(`SELECT c.adquirente_id,a.nome,l.id transito_id
+                    FROM conciliacao_cartoes c JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
+                    LEFT JOIN conciliacao_locais l ON l.empresa_id=c.empresa_id AND l.adquirente_id=c.adquirente_id AND l.tipo='adquirente'
+                    WHERE c.empresa_id=$1 AND c.id=$2`,[empresa,a.cartao_id])).rows[0];
+                const origem = card.transito_id ?? await garantirTransito(client,empresa,card.adquirente_id,card.nome);
                 const m=(await client.query('SELECT banco_id,data FROM conciliacao_movimentos WHERE empresa_id=$1 AND id=$2',[empresa,a.movimento_id])).rows[0];
                 let destino=(await client.query('SELECT id FROM conciliacao_locais WHERE empresa_id=$1 AND banco_id=$2',[empresa,m.banco_id])).rows[0];
                 if(!destino) destino=(await client.query("INSERT INTO conciliacao_locais(empresa_id,nome,tipo,banco_id) SELECT empresa_id,descricao||' · '||agencia||'/'||conta,'banco',id FROM bancos WHERE empresa_id=$1 AND id=$2 RETURNING id",[empresa,m.banco_id])).rows[0];
-                const t=(await client.query(`INSERT INTO conciliacao_transferencias(empresa_id,origem_id,destino_id,valor_centavos,saida,entrada,historico,usuario_id) VALUES($1,$2,$3,$4,$5,$5,'Repasse da adquirente',$6) RETURNING id`,[empresa,origem.id,destino.id,a.valor_centavos,m.data,usuario])).rows[0];
+                const t=(await client.query(`INSERT INTO conciliacao_transferencias(empresa_id,origem_id,destino_id,valor_centavos,saida,entrada,historico,usuario_id) VALUES($1,$2,$3,$4,$5,$5,'Repasse da adquirente',$6) RETURNING id`,[empresa,origem,destino.id,a.valor_centavos,m.data,usuario])).rows[0];
                 await client.query('INSERT INTO conciliacao_repasses(empresa_id,vinculo_id,transferencia_id) VALUES($1,$2,$3)',[empresa,link.id,t.id]);
                 cartoes.add(a.cartao_id);
             }
@@ -291,13 +293,24 @@ export async function transferir(empresa:string,usuario:string,input:z.infer<typ
         await auditar(client,empresa,usuario,'transferir',{id,...input}); return {id};
     });
 }
+async function garantirTransito(client:PoolClient,empresa:string,adquirente:string,nome:string,abertura?:z.infer<typeof acquirerSchema>['abertura']) {
+    const result = await client.query<{id:string}>(`INSERT INTO conciliacao_locais(empresa_id,adquirente_id,nome,tipo,abertura_centavos,abertura_data)
+        VALUES($1,$2,$3,'adquirente',$4,$5::date)
+        ON CONFLICT (empresa_id,adquirente_id) WHERE tipo='adquirente' DO UPDATE SET
+            abertura_centavos=CASE WHEN $6 THEN excluded.abertura_centavos ELSE conciliacao_locais.abertura_centavos END,
+            abertura_data=CASE WHEN $6 THEN excluded.abertura_data ELSE conciliacao_locais.abertura_data END
+        RETURNING id`,[empresa,adquirente,`Trânsito ${nome}`,abertura?.valor_centavos??null,abertura?.data??null,abertura!==undefined]);
+    return result.rows[0].id;
+}
 export async function salvarAdquirente(empresa:string,usuario:string,input:z.infer<typeof acquirerSchema>,id?:string) {
     return transacao(empresa,async client=>{
         for(const bank of input.bancos_destino) await referencia(client,empresa,'bancos',bank);
         if(id) await referencia(client,empresa,'conciliacao_adquirentes',id);
-        const result=await client.query(`INSERT INTO conciliacao_adquirentes(empresa_id,id,nome,bancos_destino,estabelecimentos) VALUES($1,$2,$3,$4,$5)
+        const result=await client.query<{id:string}>(`INSERT INTO conciliacao_adquirentes(empresa_id,id,nome,bancos_destino,estabelecimentos) VALUES($1,$2,$3,$4,$5)
             ON CONFLICT(empresa_id,id) DO UPDATE SET nome=excluded.nome,bancos_destino=excluded.bancos_destino,estabelecimentos=excluded.estabelecimentos RETURNING id`,[empresa,id??randomUUID(),input.nome,input.bancos_destino,JSON.stringify(input.estabelecimentos)]);
-        await auditar(client,empresa,usuario,'adquirente',input);return result.rows[0];
+        const adquirente = result.rows[0];
+        await garantirTransito(client,empresa,adquirente.id,input.nome,input.abertura);
+        await auditar(client,empresa,usuario,'adquirente',input);return adquirente;
     });
 }
 export async function salvarLocal(empresa:string,usuario:string,input:z.infer<typeof localSchema>) {

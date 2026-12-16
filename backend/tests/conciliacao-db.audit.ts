@@ -91,6 +91,15 @@ async function run(){
         await assert.rejects(service.lancar(e,user,quick),/indisponível|conciliado/);
         // Taxa retida 3,00 não gera saída bancária; receita não é criada pelo cartão.
         const a=await service.salvarAdquirente(e,user,{nome:'Mercado Pago genérico',bancos_destino:[bank],estabelecimentos:['loja']});
+        const loadTransit=async(adquirente:string)=>(await pool.query(`SELECT id,nome,abertura_centavos,abertura_data::date::text abertura_data
+            FROM conciliacao_locais WHERE empresa_id=$1 AND adquirente_id=$2`,[e,adquirente])).rows;
+        const [automaticTransit]=await loadTransit(a.id);
+        assert.equal(automaticTransit.nome,'Trânsito Mercado Pago genérico');
+        assert.equal(automaticTransit.abertura_centavos,null,'sem abertura inventada');
+        const acquirerInput={nome:'Mercado Pago genérico',bancos_destino:[bank],estabelecimentos:['loja']};
+        await service.salvarAdquirente(e,user,{...acquirerInput,abertura:{valor_centavos:0,data:'2026-10-01'}},a.id);
+        await service.salvarAdquirente(e,user,acquirerInput,a.id);
+        assert.deepEqual(await loadTransit(a.id),[{...automaticTransit,abertura_centavos:'0',abertura_data:'2026-10-01'}]);
         const csv=Buffer.from('data;status;bruto;liquido;mdr;taxas;id;loja\n10/10/2026;aprovada;100,00;97,00;3,00;3,00;v1;loja').toString('base64');
         const cardInput={categoria:'cartao' as const,adquirente_id:a.id,nome:'mp.csv',formato:'csv' as const,arquivo:csv,confirmar:false,mapeamento:{decimal:',' as const,data_formato:'br' as const,colunas:{data:'data',status:'status',bruto:'bruto',liquido:'liquido',mdr:'mdr',taxas:'taxas',identificador:'id',estabelecimento:'loja'}}};
         const cp=await service.importar(e,user,cardInput);await service.importar(e,user,{...cardInput,confirmar:true,previa_hash:cp.previa_hash});
@@ -104,7 +113,7 @@ async function run(){
         assert.equal((await pool.query("SELECT COUNT(*)::int n FROM lancamentos WHERE tipo='receber'")).rows[0].n,before);
         const cash=await listRecords({table:'caixa',fields:[]},{},[e],{banco_id:bank});assert.equal(cash.data.some((r:{descricao:string})=>r.descricao.startsWith('MDR')),false);
         assert.equal((await dashboardSummary([e],'2026-11-18')).data.pagar,0);
-        const transit=await service.salvarLocal(e,user,{nome:'Trânsito Mercado Pago',tipo:'adquirente',adquirente_id:a.id,abertura_centavos:0,abertura_data:'2026-10-01'});
+        const transit=automaticTransit;
         const cc=await pool.connect();let receipt:string;
         try{await cc.query('BEGIN');const revenue=await createLaunches(e,{descricao:'Caixa Diário bruto',tipo:'receber',valor:100,data_vencimento:'2026-10-10'},cc);
             receipt=(await createSettlement(cc,e,'recebimentos',{lancamentoId:revenue.id!,formaPagamentoId:form,bancoId:bank,valor:100,data:'2026-10-10'})).id;await cc.query('COMMIT');}finally{cc.release();}
@@ -142,8 +151,8 @@ async function run(){
         assert.equal(races.filter(r=>r.status==='fulfilled').length,1);
         assert.equal((await pool.query("SELECT COUNT(*)::int n FROM conciliacao_movimentos WHERE identidade='id:concorrente'")).rows[0].n,1);
         // Adquirente Rede: grupo cujas vendas estão além da primeira página e cujo depósito tem texto genérico.
-        const rede=await service.salvarAdquirente(e,user,{nome:'Rede',bancos_destino:[bank],estabelecimentos:['rede-loja']});
-        await service.salvarLocal(e,user,{nome:'Trânsito Rede',tipo:'adquirente',adquirente_id:rede.id});
+        const rede=(await pool.query<{id:string}>(`INSERT INTO conciliacao_adquirentes(empresa_id,nome,bancos_destino,estabelecimentos)
+            VALUES($1,'Rede',$2,'["rede-loja"]') RETURNING id`,[e,[bank]])).rows[0];
         const groupCsv=['data;status;bruto;liquido;mdr;taxas;id;loja;prevista',
             ...Array.from({length:50},(_,i)=>`01/09/2026;aprovada;200,00;200,00;0,00;0,00;filler-${i};rede-loja;12/10/2026`),
             ...['50,00','30,00','17,00'].map((v,i)=>`10/10/2026;aprovada;${['51,00','31,00','18,00'][i]};${v};1,00;1,00;grupo-${i};rede-loja;12/10/2026`)].join('\n');
@@ -176,6 +185,7 @@ async function run(){
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,1,'repasse sem plano é revertido');
         await service.salvarConfig(e,user,settingsSchema.parse({plano_taxas_id:plan}));
         await service.vincular(e,user,cardAllocations);
+        assert.equal((await loadTransit(rede.id)).length,1,'o primeiro repasse cria um único trânsito para o cadastro antigo');
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,0,'confirmar composição remove depósito das pendências');
         const cardIds = cardAllocations.map(a=>a.cartao_id);
         const fees = (await pool.query(`SELECT t.valor_centavos,m.natureza_financeira,l.banco_id,l.plano_conta_id

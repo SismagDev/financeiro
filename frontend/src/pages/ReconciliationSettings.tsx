@@ -18,7 +18,7 @@ function editableConfig(config: Config) {
 export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;request:Request;onChanged:()=>Promise<void>}) {
     const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[config,setConfig]=useState(JSON.stringify(editableConfig(dados.config),null,2));
     const [acquirer,setAcquirer]=useState(dados.adquirentes[0]?.id ?? '');
-    const [localType,setLocalType]=useState<keyof typeof localTypes>('banco');
+    const [localType,setLocalType]=useState<'banco'|'fisico'>('banco');
     const [localBank, setLocalBank] = useState('');
     const [opening,setOpening]=useState('');
     const [feePlan,setFeePlan]=useState(dados.config.plano_taxas_id ?? '');
@@ -40,6 +40,9 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
         } catch(e){setError((e as Error).message);}finally{setBusy(false);}
     }
     const chosen=dados.adquirentes.find(a=>a.id===acquirer);
+    const transit=dados.locais.find(local=>local.tipo==='adquirente'&&local.adquirente_id===chosen?.id);
+    const transitOpening=transit?.abertura_centavos==null?null:Number(transit.abertura_centavos);
+    const transitOpeningDate=transit?.abertura_data?.slice(0,10)??'';
     const bandeirasRede = dados.config.bandeiras_rede;
     const commaSeparated = (form: FormData, field: string) => String(form.get(field) ?? '')
         .split(',').map(value=>value.trim()).filter(Boolean);
@@ -55,9 +58,15 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                 {!dados.adquirentes.length&&<span className="muted">Nenhuma adquirente cadastrada.</span>}
                 <button type="button" className="button button-secondary" aria-pressed={!acquirer} disabled={busy} onClick={()=>setAcquirer('')}>Nova adquirente</button>
             </div>
-            <form key={chosen?.id ?? 'novo'} onSubmit={e=>void save(e,acquirer?`/adquirentes/${acquirer}`:'/adquirentes',f=>({
-                nome:f.get('nome'),bancos_destino:f.getAll('bancos'),estabelecimentos:commaSeparated(f,'estabelecimentos'),
-            }),acquirer?'PUT':'POST')}>
+            <form key={chosen?.id ?? 'novo'} onSubmit={e=>void save(e,acquirer?`/adquirentes/${acquirer}`:'/adquirentes',f=>{
+                const amount=String(f.get('transito_abertura')??''),date=String(f.get('transito_abertura_data')??'');
+                if(Boolean(amount)!==Boolean(date))throw new Error('Informe o valor e a data do saldo de abertura do trânsito.');
+                const cents=amount?Math.round(Number(amount)*100):null;
+                return {
+                    nome:f.get('nome'),bancos_destino:f.getAll('bancos'),estabelecimentos:commaSeparated(f,'estabelecimentos'),
+                    ...(cents!==transitOpening||date!==transitOpeningDate?{abertura:cents===null?null:{valor_centavos:cents,data:date}}:{}),
+                };
+            },acquirer?'PUT':'POST')}>
                 <fieldset disabled={busy} className="recon-fieldset">
                     <legend>{chosen?`Editar ${chosen.nome}`:'Cadastrar adquirente'}</legend>
                     <div className="form-grid">
@@ -66,6 +75,14 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                     </div>
                     <p>Contas bancárias que recebem repasses</p>
                     {dados.bancos.map(b=><label className="recon-check" key={b.id}><input type="checkbox" name="bancos" value={b.id} defaultChecked={chosen?.bancos_destino.includes(b.id)}/>{bankLabel(b)}</label>)}
+                    <details className="recon-transit-opening">
+                        <summary>Saldo de abertura do trânsito (opcional)</summary>
+                        <p>O trânsito é criado automaticamente. Preencha o valor conferido que a adquirente ainda devia repassar no início do dia informado.</p>
+                        <div className="form-grid">
+                            <label className="form-field">Valor em trânsito (R$)<input name="transito_abertura" type="number" step="0.01" defaultValue={transitOpening===null?'':transitOpening/100}/></label>
+                            <label className="form-field">Data do saldo em trânsito<DateInput name="transito_abertura_data" defaultValue={transitOpeningDate}/></label>
+                        </div>
+                    </details>
                     <button className="button button-secondary"><Icon name="save" size={16}/> Salvar adquirente</button>
                 </fieldset>
             </form>
@@ -73,7 +90,6 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
         <form className="panel recon-settings-section" onSubmit={e=>void save(e,'/locais',f=>({
             nome:f.get('nome'),tipo:localType,
             ...(localType==='banco'?{banco_id:localBank}:{}),
-            ...(localType==='adquirente'?{adquirente_id:f.get('adquirente_id')}:{}),
             ...(opening!==''?{abertura_centavos:Math.round(Number(opening)*100)}:{}),
             ...(f.get('abertura_data')?{abertura_data:f.get('abertura_data')}:{}),
         }))}>
@@ -87,19 +103,16 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                     {dados.locais.map(local=><li key={local.id}><strong>{local.nome}</strong> · {localTypes[local.tipo as keyof typeof localTypes]}</li>)}
                 </ul>}
                 <div className="form-grid">
-                    <label className="form-field">Tipo de local<select name="tipo" aria-label="Tipo de local" value={localType} onChange={e=>{setLocalType(e.target.value as keyof typeof localTypes);setLocalBank('');}}>
-                        {Object.entries(localTypes).map(([type,label])=><option key={type} value={type}>{label}</option>)}
+                    <label className="form-field">Tipo de local<select name="tipo" aria-label="Tipo de local" value={localType} onChange={e=>{setLocalType(e.target.value as 'banco'|'fisico');setLocalBank('');}}>
+                        <option value="banco">{localTypes.banco}</option><option value="fisico">{localTypes.fisico}</option>
                     </select></label>
                     <label className="form-field">Nome do local<input name="nome" required minLength={2} maxLength={100}
-                        placeholder={localType==='banco'?'Ex.: Itaú principal':localType==='fisico'?'Ex.: Caixa da loja':'Ex.: Trânsito Rede'}/></label>
+                        placeholder={localType==='banco'?'Ex.: Itaú principal':'Ex.: Caixa da loja'}/></label>
                     {localType==='banco'&&<label className="form-field"><IconLabel name="bank">Conta bancária do local</IconLabel><Combobox label="Conta bancária do local"
                         value={localBank} onChange={setLocalBank} disabled={busy} columns={bankColumns} options={dados.bancos.map(bankOption)}
                         placeholder="Selecione a conta" required/></label>}
-                    {localType==='adquirente'&&<label className="form-field"><IconLabel name="card">Adquirente que fará o repasse</IconLabel><select name="adquirente_id" aria-label="Adquirente que fará o repasse" required defaultValue="">
-                        <option value="">Selecione a adquirente</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}
-                    </select></label>}
                 </div>
-                <p>{localType==='banco'?'Vincule o local à conta para identificar entradas e saídas bancárias nas transferências.':localType==='fisico'?'Use para dinheiro em espécie. Para registrar um depósito a partir do caixa físico, informe a abertura conferida e mantenha saldo disponível.':'Use para acompanhar vendas a receber da adquirente. Ao conciliar o depósito, o repasse sai do trânsito e entra na conta bancária.'}</p>
+                <p>{localType==='banco'?'Vincule o local à conta para identificar entradas e saídas bancárias nas transferências.':'Use para dinheiro em espécie. Para registrar um depósito a partir do caixa físico, informe a abertura conferida e mantenha saldo disponível.'}</p>
                 <div className="form-grid">
                     <label className="form-field"><IconLabel name="wallet">Saldo de abertura conferido (R$)</IconLabel><input name="abertura" type="number" step="0.01" min={localType==='fisico'?0:undefined} value={opening} onChange={e=>setOpening(e.target.value)}/></label>
                     <label className="form-field"><IconLabel name="calendar">Data da abertura</IconLabel><DateInput name="abertura_data" required={opening!==''}/></label>

@@ -86,6 +86,8 @@
 .recon-settings-section .form-field { min-width: 0; }
 .recon-settings-section > .recon-actions { margin-bottom: 16px; }
 .recon-settings-section legend { margin-bottom: 10px; padding: 0; font-weight: 600; }
+.recon-transit-opening { margin: 12px 0; }
+.recon-transit-opening summary { margin-bottom: 8px; }
 .recon-settings-section summary { font-weight: 600; }
 .recon-settings-section[open] summary { margin-bottom: 12px; }
 .recon-location-list { margin: 0 0 12px; padding-inline-start: 20px; }

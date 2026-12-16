@@ -346,7 +346,6 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
 .notification-title, .notification-item b { color: var(--ink); }
 .notification-item:hover { background: var(--accent-soft); }
 .notification-item small, .notification-caption { color: var(--muted); }
-.message-box { border-color: var(--panel-border); background: #fff; }
 .message-box h2 { color: var(--ink); }
 .selected-company td { background: var(--accent-soft); }
 .admin-company-users { background: var(--subtle); border-color: var(--panel-border); }

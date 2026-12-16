@@ -8,19 +8,27 @@ const empresa = "11111111-1111-4111-8111-111111111111", conta = "22222222-2222-4
 const forma = "33333333-3333-4333-8333-333333333333";
 const connect = pool.connect;
 type Stored = Record<string, string>;
+let installments: Record<string, Stored>;
+let group: { grupo_parcelamento_id: string; numero_parcela: number; total_parcelas: number } | undefined;
 let account: Stored, rows: Map<string, Stored>, transaction: { account: Stored; rows: Map<string, Stored> }, commits: number;
 const client = {
     async query(sql: string, values: unknown[] = []) {
         if (sql === "BEGIN") transaction = { account: { ...account }, rows: new Map(rows) };
         if (sql === "ROLLBACK") { account = transaction.account; rows = transaction.rows; }
         if (sql === "COMMIT") commits++;
-        if (sql.includes("FROM lancamentos")) return { rows: values[0] === empresa && values[1] === conta ? [{ ...account }] : [], rowCount: 1 };
-        if (sql.includes("SUM(valor)")) return { rows: [{ total: String([...rows.values()].reduce((sum, row) => sum + Number(row.valor) + Number(row.desconto) - Number(row.acrescimo), 0)) }] };
+        if (sql.includes("numero_parcela >")) {
+            assert.deepEqual(values.slice(0, 3), [empresa, group?.grupo_parcelamento_id, group?.numero_parcela]);
+            assert.match(sql, /status IN \('pendente', 'parcial'\).*valor <> \$4/);
+            return { rows: Object.entries(installments).map(([id, installment]) => ({ id, ...installment })) };
+        }
+        if (sql.includes("FROM lancamentos")) return { rows: values[0] === empresa && values[1] === conta ? [{ ...account, ...group }] : [], rowCount: 1 };
+        if (sql.includes("SUM(valor)")) return { rows: [{ total: String([...rows.values()].filter(row => row.lancamento_id === values[1]).reduce((sum, row) => sum + Number(row.valor) + Number(row.desconto) - Number(row.acrescimo), 0)) }] };
         if (sql.includes("SELECT 1 FROM formas_pagamento")) return { rows: [], rowCount: values[1] === forma ? 1 : 0 };
         if (sql.startsWith("SELECT lancamento_id")) return { rows: rows.has(String(values[1])) ? [rows.get(String(values[1]))] : [] };
         if (sql.startsWith("UPDATE lancamentos SET")) {
             const columns = sql.split(" SET ")[1]!.split("WHERE")[0]!.split(",").map(part => part.trim().split(" = ")[0]!);
-            columns.forEach((column, index) => { account[column] = String(values[index]); });
+            const target = values.at(-1) === conta ? account : installments[String(values.at(-1))]!;
+            columns.forEach((column, index) => { target[column] = String(values[index]); });
         }
         if (sql.startsWith("INSERT INTO recebimentos") || sql.startsWith("INSERT INTO movimentacoes")) {
             const id = String(values[7]);
@@ -35,6 +43,7 @@ const client = {
 } as unknown as PoolClient;
 beforeEach(() => {
     account = { valor: "100", desconto: "10", acrescimo: "5", tipo: "pagar", status: "pendente", descricao: "Original" };
+    installments = {}; group = undefined;
     rows = new Map(); commits = 0;
     pool.connect = (async () => client) as typeof pool.connect;
 });
@@ -72,4 +81,23 @@ test("recusa baixa acima do saldo e reutilização de UUID com conteúdo diferen
 test("empresa sem a conta não grava dados nem baixas", async () => {
     await assert.rejects(updateLaunch(forma, conta, { descricao: "Não alterar", baixas_pendentes: drafts }), /Registro não encontrado/);
     assert.equal(rows.size, 0); assert.equal(account.descricao, "Original"); assert.equal(commits, 0);
+});
+
+test("propaga somente o valor e recalcula o saldo das seguintes sem alterar seus ajustes", async () => {
+    group = { grupo_parcelamento_id: forma, numero_parcela: 3, total_parcelas: 10 };
+    installments["parcela-4"] = { valor: "100", desconto: "5", acrescimo: "2", status: "parcial", descricao: "Original 4" };
+    rows.set("baixa-4", { lancamento_id: "parcela-4", valor: "60", desconto: "0", acrescimo: "0" });
+    await updateLaunch(empresa, conta, { valor: 120, descricao: "Editada", desconto: 0, atualizar_parcelas_futuras: true });
+    assert.equal(account.valor, "120");
+    assert.equal(account.atualizar_parcelas_futuras, undefined);
+    assert.deepEqual(installments["parcela-4"], { valor: "120", desconto: "5", acrescimo: "2", status: "parcial", descricao: "Original 4" });
+    assert.equal(rows.size, 1); assert.equal(commits, 1);
+});
+
+test("reverte a edição se o novo valor de uma parcela seguinte ficar abaixo do que já foi baixado", async () => {
+    group = { grupo_parcelamento_id: forma, numero_parcela: 3, total_parcelas: 10 };
+    installments["parcela-4"] = { valor: "100", desconto: "0", acrescimo: "0", status: "parcial" };
+    rows.set("baixa-4", { lancamento_id: "parcela-4", valor: "90", desconto: "0", acrescimo: "0" });
+    await assert.rejects(updateLaunch(empresa, conta, { valor: 80, atualizar_parcelas_futuras: true }), /menor que o total já baixado/);
+    assert.equal(account.valor, "100"); assert.equal(installments["parcela-4"].valor, "100"); assert.equal(commits, 0);
 });

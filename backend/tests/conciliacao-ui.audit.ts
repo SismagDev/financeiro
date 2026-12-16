@@ -140,7 +140,7 @@ async function run(){
   await cardHelp.click();
   await page.getByRole('button',{name:'Abrir configurações da conciliação',exact:true}).click();
   const settings=page.getByRole('dialog',{name:/Configurações — Empresa 1/});
-  assert.equal(await settings.locator('input[type=date]').count(),1,'o modal da conciliação mantém somente a data de abertura do local');
+  assert.equal(await settings.locator('[name="data_inicio_conciliacao"]').count(),0,'a data inicial continua nas configurações da empresa');
   await settings.getByText('Regras avançadas, contratos e modelos',{exact:true}).click();
   assert.ok(!(await settings.getByLabel('Configuração avançada JSON').inputValue()).includes('data_inicio_conciliacao'));
   await settings.getByText('Regras avançadas, contratos e modelos',{exact:true}).click();
@@ -150,8 +150,8 @@ async function run(){
   assert.equal(await settings.getByLabel('Nome',{exact:true}).inputValue(),'');
   await settings.getByRole('button',{name:'Ajuda: Locais de recursos',exact:true}).click();
   await settings.getByText('Use Recursos e transferências',{exact:false}).waitFor();
-  await settings.getByLabel('Tipo de local',{exact:true}).selectOption('adquirente');
-  await settings.getByLabel('Adquirente que fará o repasse',{exact:true}).waitFor();
+  assert.equal(await settings.getByRole('option',{name:'Trânsito da adquirente',exact:true}).count(),0);
+  await settings.getByLabel('Tipo de local',{exact:true}).selectOption('fisico');
   assert.equal(await settings.getByRole('combobox',{name:'Conta bancária do local',exact:true}).count(),0);
   await settings.getByRole('heading',{name:'Contabilização automática de taxas',exact:true}).waitFor();
   await settings.getByRole('button',{name:'Fechar',exact:true}).click();
@@ -250,6 +250,15 @@ async function run(){
   await openCompanySettings();
   assert.equal(await companyCutoff.inputValue(),'2026-10-01');
   await companySettings.getByRole('button',{name:'Cancelar',exact:true}).click();
+  await page.getByRole('button',{name:'Configurações',exact:true}).click();
+  await settings.getByText('Saldo de abertura do trânsito (opcional)',{exact:true}).click();
+  await settings.getByLabel('Valor em trânsito (R$)',{exact:true}).fill('123.45');
+  await settings.getByLabel('Data do saldo em trânsito',{exact:true}).fill('2026-10-01');
+  await settings.getByRole('button',{name:'Salvar adquirente',exact:true}).click();
+  await settings.getByText('Adquirente salva.',{exact:true}).waitFor();
+  assert.equal(writes[4].path,'/conciliacao/adquirentes/rede');
+  assert.deepEqual((writes[4].body as {abertura:unknown}).abertura,{valor_centavos:12345,data:'2026-10-01'});
+  await settings.getByRole('button',{name:'Fechar',exact:true}).click();
   await page.getByLabel('Empresa da conciliação').selectOption(companies[1]);
   await page.getByText('Nenhum movimento neste filtro. Importe um extrato em Gerenciar anexos.').waitFor();
   assert.equal(await page.getByRole('checkbox',{name:'Selecionar movimento Gasolina'}).count(),0);

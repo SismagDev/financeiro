@@ -653,6 +653,18 @@ function App({ logout }: { logout: () => void }) {
                 .map((item) => Number(item.trim()))
                 .filter((item) => Number.isInteger(item) && item > 0);
             delete payload.parcelas;
+            if (editing && resource.key === "lancamentos" && selectedRow.grupo_parcelamento_id &&
+                Number(selectedRow.numero_parcela) > 0 && Number(selectedRow.numero_parcela) < Number(selectedRow.total_parcelas) &&
+                typeof payload.valor === "number" && payload.valor !== Number(selectedRow.valor)) {
+                const propagate = await ask({
+                    title: "Alterar valor das parcelas futuras?",
+                    message: `Deseja aplicar o valor de ${currency(payload.valor)} também às parcelas seguintes em aberto?`,
+                    alternativeLabel: "Salvar só esta",
+                    confirmLabel: "Alterar parcelas futuras",
+                });
+                if (propagate === null || version !== formVersion.current) return;
+                if (propagate) payload.atualizar_parcelas_futuras = true;
+            }
             let settlementEndpoint = "";
             if (resource.key === "baixas") {
                 payload.banco_id = String(form.get("banco_id") || "");

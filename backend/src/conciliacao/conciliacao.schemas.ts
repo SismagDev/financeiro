@@ -32,9 +32,11 @@ export const cardReviewSchema=z.object({motivo:z.string().trim().min(5).max(1000
     antecipacao_centavos:z.number().int().nonnegative().max(999999999999).optional(),outras_centavos:z.number().int().nonnegative().max(999999999999).optional()}).strict();
 export const transferSchema = z.object({ origem_id: uuid, destino_id: uuid, valor_centavos: cents, saida: z.string().date(), entrada: z.string().date().optional(),
     historico: z.string().trim().min(3).max(500), movimentos: z.array(uuid).max(2).default([]) }).strict().refine(v => v.origem_id !== v.destino_id, 'Origem e destino devem ser diferentes');
-export const acquirerSchema = z.object({ nome: z.string().trim().min(2).max(100), bancos_destino: z.array(uuid).max(100), estabelecimentos: z.array(z.string().max(100)).max(100).default([]) }).strict();
+const openingCents = z.number().int().min(-999999999999).max(999999999999);
+export const acquirerSchema = z.object({ nome: z.string().trim().min(2).max(100), bancos_destino: z.array(uuid).max(100), estabelecimentos: z.array(z.string().max(100)).max(100).default([]),
+    abertura: z.object({ valor_centavos: openingCents, data: z.string().date() }).strict().nullable().optional() }).strict();
 export const localSchema = z.object({ nome: z.string().trim().min(2).max(100), tipo: z.enum(['banco','fisico','adquirente']), banco_id: uuid.optional(), adquirente_id: uuid.optional(),
-    abertura_centavos: z.number().int().min(-999999999999).max(999999999999).optional(), abertura_data: z.string().date().optional() }).strict()
+    abertura_centavos: openingCents.optional(), abertura_data: z.string().date().optional() }).strict()
     .refine(v => (v.tipo === 'banco') === !!v.banco_id && (v.tipo === 'adquirente') === !!v.adquirente_id && (v.abertura_centavos === undefined) === !v.abertura_data, 'Identifique o local e a abertura corretamente');
 export const feeSchema = z.object({ cartoes: z.array(uuid).min(1).max(500), plano_conta_id: uuid,
     planos: z.object({ mdr: uuid.optional(), antecipacao: uuid.optional(), outras: uuid.optional(), nao_discriminada: uuid.optional() }).strict().optional(),

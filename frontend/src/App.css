@@ -2682,8 +2682,8 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .data-table td.delete-actions:has(> .row-delete:only-child) { width: 44px; min-width: 44px; max-width: 44px; padding: 7px; text-align: center; }
 .data-table td.delete-actions > .row-delete:only-child { position: static; transform: none; margin: 0; }
 .settlement-table .delete-actions { width: 48px; }
-.message-box { border: 1px solid var(--panel-border); color: #26362e; }
-.message-box::backdrop { background: #12271f61; backdrop-filter: blur(3px); }
+.message-box { color: var(--ink); max-width: calc(100% - 16px); }
+.message-box .modal-actions { flex-wrap: wrap; }
 .message-box p { line-height: 1.5; white-space: pre-wrap; }
 .button-danger { background: #bb3838; color: #fff; }
 .button-danger:hover { background: #9d2929; }

@@ -100,22 +100,38 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
 
 export type PendingSettlement = { id: string; banco_id?: string; forma_pagamento_id: string; valor: number; data: string; desconto?: number; acrescimo?: number };
 
-export async function updateLaunch(empresaId: string, id: string, input: Partial<LaunchInput> & { baixas_pendentes?: PendingSettlement[] }) {
+type LaunchAmounts = { valor: string; desconto: string; acrescimo: string; status: string };
+
+async function editedBalance(client: PoolClient, empresaId: string, id: string, previous: LaunchAmounts, changes: Parameters<typeof validateLaunchAmounts>[0]) {
+    const net = liquidValue(validateLaunchAmounts(changes));
+    const sums = await client.query<{ total: string }>(
+        `SELECT COALESCE(SUM(valor), 0) AS total FROM (
+            SELECT valor + desconto - acrescimo AS valor FROM recebimentos WHERE empresa_id = $1 AND lancamento_id = $2
+            UNION ALL SELECT valor + desconto - acrescimo FROM movimentacoes WHERE empresa_id = $1 AND lancamento_id = $2
+         ) baixas`, [empresaId, id]);
+    const settled = Number(sums.rows[0].total);
+    if (settled - net > 0.009) throw new SettlementError("O valor líquido não pode ser menor que o total já baixado", 409);
+    const status = previous.status === "cancelado" || net === liquidValue(previous) ? previous.status
+        : settled >= net - 0.005 ? "pago" : settled > 0 ? "parcial" : "pendente";
+    return { settled, status };
+}
+
+export async function updateLaunch(empresaId: string, id: string, input: Partial<LaunchInput> & {
+    baixas_pendentes?: PendingSettlement[];
+    atualizar_parcelas_futuras?: boolean;
+}) {
     const client = await pool.connect();
     try {
         await client.query("BEGIN");
-        const found = await client.query<{ valor: string; desconto: string; acrescimo: string; tipo: "pagar" | "receber"; plano_conta_id: string | null; status: string }>(
-            "SELECT valor, desconto, acrescimo, tipo, status, plano_conta_id FROM lancamentos WHERE empresa_id = $1 AND id = $2 FOR UPDATE", [empresaId, id]);
+        const found = await client.query<LaunchAmounts & {
+            tipo: "pagar" | "receber"; plano_conta_id: string | null;
+            grupo_parcelamento_id: string | null; numero_parcela: number | null; total_parcelas: number | null;
+        }>(
+            `SELECT valor, desconto, acrescimo, tipo, status, plano_conta_id, grupo_parcelamento_id, numero_parcela, total_parcelas
+             FROM lancamentos WHERE empresa_id = $1 AND id = $2 FOR UPDATE`, [empresaId, id]);
         const previous = found.rows[0];
         if (!previous) throw new SettlementError("Registro não encontrado", 404);
-        const net = liquidValue(validateLaunchAmounts({ ...previous, ...input }));
-        const sums = await client.query<{ total: string }>(
-            `SELECT COALESCE(SUM(valor), 0) AS total FROM (
-                SELECT valor + desconto - acrescimo AS valor FROM recebimentos WHERE empresa_id = $1 AND lancamento_id = $2
-                UNION ALL SELECT valor + desconto - acrescimo FROM movimentacoes WHERE empresa_id = $1 AND lancamento_id = $2
-             ) baixas`, [empresaId, id]);
-        const settled = Number(sums.rows[0].total);
-        if (settled - net > 0.009) throw new SettlementError("O valor líquido não pode ser menor que o total já baixado", 409);
+        const { settled, status } = await editedBalance(client, empresaId, id, previous, { ...previous, ...input });
         if (settled > 0 && input.tipo && input.tipo !== previous.tipo) throw new SettlementError("Remova as baixas antes de alterar o tipo da conta", 409);
         for (const [field, table] of [["pessoa_id", "pessoas"], ["banco_id", "bancos"], ["plano_conta_id", "planos_contas"]] as const) {
             if (!input[field]) continue;
@@ -130,11 +146,9 @@ export async function updateLaunch(empresaId: string, id: string, input: Partial
                 [empresaId, plan, input.tipo ?? previous.tipo]);
             if (!valid.rowCount) throw new SettlementError("Plano de contas inexistente ou incompatível com o tipo da conta");
         }
-        const { baixas_pendentes = [], ...fields } = input;
+        const { baixas_pendentes = [], atualizar_parcelas_futuras, ...fields } = input;
         const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
-        const nextStatus = previous.status === "cancelado" || net === liquidValue(previous) ? previous.status
-            : settled >= net - 0.005 ? "pago" : settled > 0 ? "parcial" : "pendente";
-        entries.push(["status", nextStatus]);
+        entries.push(["status", status]);
         const values: unknown[] = entries.map(([, value]) => value);
         values.push(empresaId, id);
         await client.query(`UPDATE lancamentos SET ${entries.map(([field], index) => `${field} = $${index + 1}`).join(", ")}
@@ -154,6 +168,21 @@ export async function updateLaunch(empresaId: string, id: string, input: Partial
             }
             await createSettlement(client, empresaId, table, { id: baixa.id, lancamentoId: id, formaPagamentoId: baixa.forma_pagamento_id,
                 bancoId: baixa.banco_id, valor: baixa.valor, data: baixa.data, desconto: baixa.desconto, acrescimo: baixa.acrescimo });
+        }
+        if (atualizar_parcelas_futuras && input.valor !== undefined && input.valor !== Number(previous.valor) &&
+            previous.grupo_parcelamento_id && previous.numero_parcela && previous.total_parcelas &&
+            previous.numero_parcela < previous.total_parcelas) {
+            const future = await client.query<LaunchAmounts & { id: string }>(
+                `SELECT id, valor, desconto, acrescimo, status FROM lancamentos
+                 WHERE empresa_id = $1 AND grupo_parcelamento_id = $2 AND numero_parcela > $3
+                   AND status IN ('pendente', 'parcial') AND valor <> $4
+                 ORDER BY numero_parcela, id FOR UPDATE`,
+                [empresaId, previous.grupo_parcelamento_id, previous.numero_parcela, input.valor]);
+            for (const installment of future.rows) {
+                const { status } = await editedBalance(client, empresaId, installment.id, installment, { ...installment, valor: input.valor });
+                await client.query("UPDATE lancamentos SET valor = $1, status = $2 WHERE empresa_id = $3 AND id = $4",
+                    [input.valor, status, empresaId, installment.id]);
+            }
         }
         await client.query("COMMIT");
         return { id };

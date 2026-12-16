@@ -167,10 +167,12 @@ router.post("/:id/baixar", writeAccess, async (req: Request, res: Response) => {
 router.patch("/:id", writeAccess, async (req: Request, res: Response) => {
     const id = z.string().uuid().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ message: "ID inválido" });
-    const parsed = schema.patch.extend({ baixas_pendentes: z.array(z.object({
+    const parsed = schema.patch.extend({ atualizar_parcelas_futuras: z.boolean().optional(), baixas_pendentes: z.array(z.object({
         id: z.string().uuid(), banco_id: z.string().uuid().optional(), forma_pagamento_id: z.string().uuid(), valor: positiveMoney,
         data, ...settlementAdjustmentShape,
-    }).strict()).max(500).refine(rows => new Set(rows.map(row => row.id)).size === rows.length, "Baixas repetidas").optional() }).safeParse(req.body);
+    }).strict()).max(500).refine(rows => new Set(rows.map(row => row.id)).size === rows.length, "Baixas repetidas").optional() })
+        .refine(body => !body.atualizar_parcelas_futuras || body.valor !== undefined, { path: ["valor"], message: "Informe o novo valor das parcelas" })
+        .safeParse(req.body);
     if (!parsed.success) return res.status(400).json(formatarErroZod(parsed.error));
     if (!Object.keys(parsed.data).length) return res.status(400).json({ message: "Nenhum campo para atualização" });
     try { return res.json(await updateLaunch(req.empresaId!, id.data, parsed.data)); }

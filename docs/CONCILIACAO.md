@@ -61,7 +61,7 @@ Vínculo registra valor em centavos, autor e horário. Um movimento admite vári
 
 O módulo **não cria receitas de vendas de cartão**. As receitas continuam no Caixa Diário/Contas.
 
-Locais de recursos: banco, caixa físico e trânsito da adquirente. Não se presume que as baixas históricas em dinheiro/cartão ainda representem recursos disponíveis. Em **Recursos e transferências → Identificar recursos já recebidos**, associe explicitamente uma baixa existente ao local correto. O valor e a data da baixa original são preservados; a Gestão de Caixa identifica o recurso no local escolhido.
+Locais de recursos: banco, caixa físico e trânsito da adquirente. Ao salvar a adquirente, o sistema cria o trânsito automaticamente. Se um cadastro anterior ainda estiver sem trânsito, ele é criado ao salvar a adquirente ou ao confirmar o primeiro repasse. Não se presume que as baixas históricas em dinheiro/cartão ainda representem recursos disponíveis. Em **Recursos e transferências → Identificar recursos já recebidos**, associe explicitamente uma baixa existente ao local correto. O valor e a data da baixa original são preservados; a Gestão de Caixa identifica o recurso no local escolhido.
 
 Uma abertura informada é conferida pelo usuário, não inventada. Sem abertura, a central exibe movimento conhecido e **saldo não verificado**. Caixa físico exige abertura e disponibilidade para depósito; verifica também se uma saída retroativa deixaria datas posteriores negativas.
 
@@ -84,7 +84,7 @@ Transferências próprias usam entidade específica, sem contas artificiais a pa
 ### Bruto R$ 100 → taxa R$ 3 → Itaú R$ 97
 
 1. **Caixa Diário / Contas**: já existe receita R$ 100 com recebimento. Não recriá-la.
-2. **Configurações da conciliação**: criar adquirente, conta Itaú de destino e local de trânsito. Para cenário isolado, abertura conferida zero anterior à venda.
+2. **Configurações da conciliação**: cadastrar a adquirente, vincular a conta Itaú de destino e informar, no cadastro da adquirente, abertura conferida zero anterior à venda para este cenário isolado. O trânsito é criado automaticamente.
 3. **Recursos**: classificar a baixa existente de R$ 100 no trânsito. Não fazer isso indiscriminadamente no histórico real.
 4. **Anexos**: importar o relatório bruto 100/MDR 3/líquido 97 e o extrato com depósito 97.
 5. **Cartões**: selecionar a taxa, escolher plano e confirmar retenção comprovada. **Contas a pagar / Baixas** passam a mostrar a despesa R$ 3 quitada.

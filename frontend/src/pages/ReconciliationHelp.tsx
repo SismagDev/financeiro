@@ -37,7 +37,7 @@ export function AcquirerTransitHelp() {
         <p>A adquirente, como a Rede, processa as vendas no cartão. O trânsito acompanha o dinheiro da venda até o repasse ao banco.</p>
         <ol>
             <li>Em <strong>Configurações → Adquirentes e contas de destino</strong>, cadastre a Rede e marque as contas que recebem os repasses.</li>
-            <li>Em <strong>Local de recursos</strong>, crie “Trânsito Rede” com o tipo <strong>Trânsito da adquirente</strong>. Selecione a Rede e deixe <strong>Banco</strong> em “Não se aplica”.</li>
+            <li>Em <strong>Locais de recursos</strong>, escolha o tipo <strong>Trânsito da adquirente</strong>, dê ao local o nome “Trânsito Rede” e selecione a Rede.</li>
         </ol>
         <p>Preencha o saldo de abertura e a data juntos, quando tiver conferido o valor a receber.</p>
     </>;

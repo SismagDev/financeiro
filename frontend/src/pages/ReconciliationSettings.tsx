@@ -4,53 +4,113 @@ import { Combobox } from '../components/Combobox';
 import { Icon, IconLabel } from '../components/Icon';
 import { bankColumns, bankOption } from '../utils/combobox-options';
 import { localDateInputValue } from '../utils/dates';
-import { AcquirerTransitHelp, ReconciliationHelp } from './ReconciliationHelp';
+import { ReconciliationHelp } from './ReconciliationHelp';
 import { bankLabel, type Config, type Dados, type Request } from './conciliacao-types';
+
+const localTypes = { banco:'Conta bancária', fisico:'Caixa físico', adquirente:'Trânsito da adquirente' };
+
+function editableConfig(config: Config) {
+    const editable = {...config};
+    delete editable.data_inicio_conciliacao;
+    return editable;
+}
+
 export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;request:Request;onChanged:()=>Promise<void>}) {
-    const [error,setError]=useState(''),[busy,setBusy]=useState(false),[config,setConfig]=useState(JSON.stringify(dados.config,null,2));
-    const [acquirer,setAcquirer]=useState('');
+    const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[config,setConfig]=useState(JSON.stringify(editableConfig(dados.config),null,2));
+    const [acquirer,setAcquirer]=useState(dados.adquirentes[0]?.id ?? '');
+    const [localType,setLocalType]=useState<keyof typeof localTypes>('banco');
     const [localBank, setLocalBank] = useState('');
+    const [opening,setOpening]=useState('');
     const [feePlan,setFeePlan]=useState(dados.config.plano_taxas_id ?? '');
     async function save(e:FormEvent<HTMLFormElement>,path:string,body:(f:FormData)=>object,method='POST') {
-        e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');
+        e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');setNotice('');
         try {
-            const result = await request<Config>(path,body(new FormData(form)),method);
             if (path === '/config') {
-                setConfig(JSON.stringify(result,null,2));
+                const result = await request<Config>(path,body(new FormData(form)),method);
+                setConfig(JSON.stringify(editableConfig(result),null,2));
                 setFeePlan(result.plano_taxas_id ?? '');
+            } else {
+                const result = await request<{id:string}>(path,body(new FormData(form)),method);
+                await onChanged();
+                if (path === '/adquirentes') setAcquirer(result.id);
             }
-            await onChanged();form.reset();
-            if (path === '/locais') setLocalBank('');
+            if (path === '/config') await onChanged();
+            if (path === '/locais') {form.reset();setLocalBank('');setOpening('');}
+            setNotice(path==='/locais'?'Local criado.':path.startsWith('/adquirentes')?'Adquirente salva.':'Configurações salvas.');
         } catch(e){setError((e as Error).message);}finally{setBusy(false);}
     }
     const chosen=dados.adquirentes.find(a=>a.id===acquirer);
     const bandeirasRede = dados.config.bandeiras_rede;
-    const siglas = (form: FormData, field: string) => String(form.get(field) ?? '')
+    const commaSeparated = (form: FormData, field: string) => String(form.get(field) ?? '')
         .split(',').map(value=>value.trim()).filter(Boolean);
-    return <div className="record-form"><p>Cadastre a adquirente e os locais de recursos necessários. Abertura de saldo é opcional e precisa ser conferida; não será inferida do histórico.</p>
+    return <div className="record-form recon-settings">
         {error&&<div className="inline-error" role="alert">{error}</div>}
-        <form key={acquirer} onSubmit={e=>void save(e,acquirer?`/adquirentes/${acquirer}`:'/adquirentes',f=>({nome:f.get('nome'),bancos_destino:f.getAll('bancos'),estabelecimentos:String(f.get('estabelecimentos')||'').split(',').map(s=>s.trim()).filter(Boolean)}),acquirer?'PUT':'POST')}>
-            <fieldset disabled={busy} className="recon-fieldset"><ReconciliationHelp title="Adquirentes e contas de destino">
-                <p>Cadastre quem processa as vendas no cartão e marque as contas que recebem os repasses. A Central usa essas contas nas sugestões de vínculo.</p>
-                <p>Em <strong>Estabelecimentos</strong>, separe por vírgula os códigos de lojas ou filiais do relatório.</p>
-            </ReconciliationHelp><label className="form-field">Cadastro<select value={acquirer} onChange={e=>setAcquirer(e.target.value)}><option value="">Nova adquirente</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
-            <div className="form-grid"><label className="form-field">Nome<input name="nome" required maxLength={100} defaultValue={chosen?.nome}/></label><label className="form-field">Estabelecimentos (separados por vírgula)<input name="estabelecimentos" defaultValue={chosen?.estabelecimentos.join(', ')}/></label></div>
-            <p>Selecione todas as contas que podem receber depósitos desta adquirente.</p>{dados.bancos.map(b=><label className="recon-check" key={b.id}><input type="checkbox" name="bancos" value={b.id} defaultChecked={chosen?.bancos_destino.includes(b.id)}/>{bankLabel(b)}</label>)}
-            <button className="button button-secondary"><Icon name="save" size={16}/> Salvar adquirente</button></fieldset>
-        </form>
-        <form onSubmit={e=>void save(e,'/locais',f=>({nome:f.get('nome'),tipo:f.get('tipo'),...(f.get('banco_id')?{banco_id:f.get('banco_id')}:{}),...(f.get('adquirente_id')?{adquirente_id:f.get('adquirente_id')}:{}),...(f.get('abertura')!==''?{abertura_centavos:Math.round(Number(f.get('abertura'))*100),abertura_data:f.get('abertura_data')}:{})}))}>
-            <fieldset disabled={busy} className="recon-fieldset"><ReconciliationHelp title="Local de recursos"><AcquirerTransitHelp/></ReconciliationHelp><div className="form-grid"><label className="form-field">Nome<input name="nome" required/></label><label className="form-field">Tipo<select name="tipo"><option value="banco">Banco</option><option value="fisico">Caixa físico</option><option value="adquirente">Trânsito da adquirente</option></select></label>
-            <label className="form-field"><IconLabel name="bank">Banco (somente local bancário)</IconLabel><Combobox name="banco_id" label="Banco (somente local bancário)"
-                value={localBank} onChange={setLocalBank} disabled={busy} columns={bankColumns} options={dados.bancos.map(bankOption)}
-                placeholder="Não se aplica" emptyLabel="Não se aplica" /></label>
-            <label className="form-field"><IconLabel name="card">Adquirente (somente trânsito)</IconLabel><select name="adquirente_id"><option value="">Não se aplica</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
-            <label className="form-field"><IconLabel name="wallet">Saldo de abertura conferido (R$)</IconLabel><input name="abertura" type="number" step="0.01"/></label><label className="form-field"><IconLabel name="calendar">Data da abertura</IconLabel><DateInput name="abertura_data"/></label></div><button className="button button-secondary"><Icon name="save" size={16}/> Criar local</button></fieldset>
-        </form>
-        <form onSubmit={e=>void save(e,'/config',()=>({...dados.config,plano_taxas_id:feePlan}),'PUT')}>
-            <fieldset className="recon-fieldset" disabled={busy}>
-                <ReconciliationHelp title="Contabilização automática de taxas">
-                    <p>Escolha o plano de despesas. Ao conciliar todo o recebível, as taxas comprovadas no relatório entram como despesas quitadas pelo desconto no repasse.</p>
+        {notice&&<div className="inline-success" role="status">{notice}</div>}
+        <section className="panel recon-settings-section">
+            <h3>Adquirentes e contas de destino</h3>
+            <p>Cadastre as operadoras de cartão, como a Rede, e indique em quais contas bancárias elas depositam os repasses. A conciliação usa essas contas para sugerir vínculos.</p>
+            <div className="recon-actions" aria-label="Adquirentes cadastradas" role="group">
+                {dados.adquirentes.map(a=><button type="button" key={a.id} className={`button ${acquirer===a.id?'button-primary':'button-secondary'}`}
+                    aria-pressed={acquirer===a.id} disabled={busy} onClick={()=>setAcquirer(a.id)}>{a.nome}</button>)}
+                {!dados.adquirentes.length&&<span className="muted">Nenhuma adquirente cadastrada.</span>}
+                <button type="button" className="button button-secondary" aria-pressed={!acquirer} disabled={busy} onClick={()=>setAcquirer('')}>Nova adquirente</button>
+            </div>
+            <form key={chosen?.id ?? 'novo'} onSubmit={e=>void save(e,acquirer?`/adquirentes/${acquirer}`:'/adquirentes',f=>({
+                nome:f.get('nome'),bancos_destino:f.getAll('bancos'),estabelecimentos:commaSeparated(f,'estabelecimentos'),
+            }),acquirer?'PUT':'POST')}>
+                <fieldset disabled={busy} className="recon-fieldset">
+                    <legend>{chosen?`Editar ${chosen.nome}`:'Cadastrar adquirente'}</legend>
+                    <div className="form-grid">
+                        <label className="form-field">Nome<input name="nome" required minLength={2} maxLength={100} defaultValue={chosen?.nome}/></label>
+                        <label className="form-field">Códigos de lojas ou filiais (separados por vírgula)<input name="estabelecimentos" defaultValue={chosen?.estabelecimentos.join(', ')}/></label>
+                    </div>
+                    <p>Contas bancárias que recebem repasses</p>
+                    {dados.bancos.map(b=><label className="recon-check" key={b.id}><input type="checkbox" name="bancos" value={b.id} defaultChecked={chosen?.bancos_destino.includes(b.id)}/>{bankLabel(b)}</label>)}
+                    <button className="button button-secondary"><Icon name="save" size={16}/> Salvar adquirente</button>
+                </fieldset>
+            </form>
+        </section>
+        <form className="panel recon-settings-section" onSubmit={e=>void save(e,'/locais',f=>({
+            nome:f.get('nome'),tipo:localType,
+            ...(localType==='banco'?{banco_id:localBank}:{}),
+            ...(localType==='adquirente'?{adquirente_id:f.get('adquirente_id')}:{}),
+            ...(opening!==''?{abertura_centavos:Math.round(Number(opening)*100)}:{}),
+            ...(f.get('abertura_data')?{abertura_data:f.get('abertura_data')}:{}),
+        }))}>
+            <fieldset disabled={busy} className="recon-fieldset">
+                <ReconciliationHelp as="h3" title="Locais de recursos">
+                    <p>Use <strong>Recursos e transferências</strong> para identificar onde está um valor já recebido e registrar a movimentação entre locais. A Gestão de Caixa exibe as pontas dessas transferências.</p>
+                    <p>O saldo de abertura é o valor que você conferiu no local na data informada. Preencha os dois campos juntos. Sem abertura, o saldo fica como não verificado.</p>
                 </ReconciliationHelp>
+                <p>Identifique onde o dinheiro está para acompanhar saldos e transferências entre contas, caixa físico e valores aguardando repasse.</p>
+                {dados.locais.length>0&&<ul className="recon-location-list" aria-label="Locais cadastrados">
+                    {dados.locais.map(local=><li key={local.id}><strong>{local.nome}</strong> · {localTypes[local.tipo as keyof typeof localTypes]}</li>)}
+                </ul>}
+                <div className="form-grid">
+                    <label className="form-field">Tipo de local<select name="tipo" aria-label="Tipo de local" value={localType} onChange={e=>{setLocalType(e.target.value as keyof typeof localTypes);setLocalBank('');}}>
+                        {Object.entries(localTypes).map(([type,label])=><option key={type} value={type}>{label}</option>)}
+                    </select></label>
+                    <label className="form-field">Nome do local<input name="nome" required minLength={2} maxLength={100}
+                        placeholder={localType==='banco'?'Ex.: Itaú principal':localType==='fisico'?'Ex.: Caixa da loja':'Ex.: Trânsito Rede'}/></label>
+                    {localType==='banco'&&<label className="form-field"><IconLabel name="bank">Conta bancária do local</IconLabel><Combobox label="Conta bancária do local"
+                        value={localBank} onChange={setLocalBank} disabled={busy} columns={bankColumns} options={dados.bancos.map(bankOption)}
+                        placeholder="Selecione a conta" required/></label>}
+                    {localType==='adquirente'&&<label className="form-field"><IconLabel name="card">Adquirente que fará o repasse</IconLabel><select name="adquirente_id" aria-label="Adquirente que fará o repasse" required defaultValue="">
+                        <option value="">Selecione a adquirente</option>{dados.adquirentes.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}
+                    </select></label>}
+                </div>
+                <p>{localType==='banco'?'Vincule o local à conta para identificar entradas e saídas bancárias nas transferências.':localType==='fisico'?'Use para dinheiro em espécie. Para registrar um depósito a partir do caixa físico, informe a abertura conferida e mantenha saldo disponível.':'Use para acompanhar vendas a receber da adquirente. Ao conciliar o depósito, o repasse sai do trânsito e entra na conta bancária.'}</p>
+                <div className="form-grid">
+                    <label className="form-field"><IconLabel name="wallet">Saldo de abertura conferido (R$)</IconLabel><input name="abertura" type="number" step="0.01" min={localType==='fisico'?0:undefined} value={opening} onChange={e=>setOpening(e.target.value)}/></label>
+                    <label className="form-field"><IconLabel name="calendar">Data da abertura</IconLabel><DateInput name="abertura_data" required={opening!==''}/></label>
+                </div>
+                <button className="button button-secondary" disabled={localType==='banco'&&!localBank}><Icon name="save" size={16}/> Criar local</button>
+            </fieldset>
+        </form>
+        <form className="panel recon-settings-section" onSubmit={e=>void save(e,'/config',()=>({...editableConfig(dados.config),plano_taxas_id:feePlan}),'PUT')}>
+            <fieldset className="recon-fieldset" disabled={busy}>
+                <h3>Contabilização automática de taxas</h3>
+                <p>Escolha o plano de contas que receberá as taxas de cartão. Ao conciliar todo o recebível, a taxa comprovada no relatório é registrada como despesa já quitada pelo desconto no repasse.</p>
                 <label className="form-field"><IconLabel name="list">Plano de despesas das taxas</IconLabel>
                     <select required value={feePlan} onChange={e=>setFeePlan(e.target.value)}>
                         <option value="">Selecione um plano</option>
@@ -60,11 +120,11 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                 <button className="button button-secondary" disabled={!feePlan||feePlan===dados.config.plano_taxas_id}><Icon name="save" size={16}/> Salvar plano das taxas</button>
             </fieldset>
         </form>
-        <details>
+        <details className="panel recon-settings-section">
             <summary>Bandeiras da Rede no extrato</summary>
             <p>Informe as siglas que vêm logo depois de “RECEBIMENTO REDE”, separadas por vírgula. Em “RECEBIMENTO REDE MAST”, por exemplo, a Central procura apenas recebíveis Mastercard da Rede. Históricos genéricos como “RECEBIMENTOS REDECARD” continuam sem filtro de bandeira.</p>
             <form key={JSON.stringify(bandeirasRede)} onSubmit={e=>void save(e,'/config',f=>({
-                ...dados.config, bandeiras_rede: {mastercard:siglas(f,'mastercard'),visa:siglas(f,'visa')},
+                ...editableConfig(dados.config), bandeiras_rede: {mastercard:commaSeparated(f,'mastercard'),visa:commaSeparated(f,'visa')},
             }),'PUT')}>
                 <fieldset className="recon-fieldset" disabled={busy}>
                     <div className="form-grid">
@@ -75,7 +135,7 @@ export function ReconciliationSettings({dados,request,onChanged}:{dados:Dados;re
                 </fieldset>
             </form>
         </details>
-        <details><summary>Regras avançadas, contratos e modelos</summary><p>Configuração por empresa. Contratos usam percentual MDR, vigência, bandeira, modalidade e faixa de parcelas. Sem contrato, a taxa não será declarada verificada.</p><form onSubmit={e=>void save(e,'/config',()=>JSON.parse(config),'PUT')}><textarea aria-label="Configuração avançada JSON" className="recon-json" value={config} onChange={e=>setConfig(e.target.value)}/><button className="button button-secondary" disabled={busy}><Icon name="save" size={16}/> Salvar regras</button></form></details>
+        <details className="panel recon-settings-section"><summary>Regras avançadas, contratos e modelos</summary><p>Configuração por empresa. Contratos usam percentual MDR, vigência, bandeira, modalidade e faixa de parcelas. Sem contrato, a taxa não será declarada verificada.</p><form onSubmit={e=>void save(e,'/config',()=>JSON.parse(config),'PUT')}><textarea aria-label="Configuração avançada JSON" className="recon-json" value={config} onChange={e=>setConfig(e.target.value)}/><button className="button button-secondary" disabled={busy}><Icon name="save" size={16}/> Salvar regras</button></form></details>
     </div>;
 }
 export function ReconciliationTransfer({dados,request,onChanged,movements}:{dados:Dados;request:Request;onChanged:()=>Promise<void>;movements:string[]}) {

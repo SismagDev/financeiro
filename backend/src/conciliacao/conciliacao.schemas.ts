@@ -10,9 +10,13 @@ export const importSchema = z.object({ categoria: z.enum(['banco','cartao']), ba
     .refine(v => v.categoria === 'banco' ? !!v.banco_id && !v.adquirente_id && v.formato !== 'rede' : !!v.adquirente_id && !v.banco_id && v.formato !== 'ofx', 'Selecione uma conta bancária ou adquirente compatível');
 export type ImportInput = z.infer<typeof importSchema>;
 export const listSchema = z.object({ de: z.string().date().optional(), ate: z.string().date().optional(), bancos: z.string().max(5000).optional(),
+    financeiro_periodo: z.enum(['automatico','personalizado']).default('automatico'),
+    financeiro_de: z.string().date().optional(), financeiro_ate: z.string().date().optional(),
     modo: z.enum(['banco','cartoes']).default('banco'),
     busca: z.string().trim().max(200).default(''), status: z.enum(['pendentes','conciliados','todos']).default('pendentes'),
-    pagina: z.coerce.number().int().min(1).max(100000).default(1) }).strict().refine(v => !v.de || !v.ate || v.de <= v.ate, 'Período inválido');
+    pagina: z.coerce.number().int().min(1).max(100000).default(1) }).strict()
+    .refine(v => !v.de || !v.ate || v.de <= v.ate, 'Período inválido')
+    .refine(v => !v.financeiro_de || !v.financeiro_ate || v.financeiro_de <= v.financeiro_ate, 'Período dos registros do Financeiro inválido');
 export type ListInput = z.infer<typeof listSchema>;
 export const allocationSchema = z.object({ movimento_id: uuid, valor_centavos: cents,
     movimentacao_id: uuid.optional(), recebimento_id: uuid.optional(), cartao_id: uuid.optional(), transferencia_id: uuid.optional() }).strict()
@@ -42,6 +46,7 @@ const bandeirasRedeSchema = z.object({ mastercard: siglasBandeira, visa: siglasB
 export type BandeirasRede = z.infer<typeof bandeirasRedeSchema>;
 
 export const settingsSchema = z.object({ dias_tolerancia: z.number().int().min(0).max(30).default(3), tolerancia_centavos: z.number().int().min(0).max(100).default(1),
+    data_inicio_conciliacao: z.string().date().nullable().optional(),
     plano_taxas_id: uuid.optional(),
     bandeiras_rede: bandeirasRedeSchema.default(bandeirasRedePadrao),
     confirmar_lote: z.boolean().default(false), mapeamentos: z.record(z.string().max(100), mappingSchema).default({}),

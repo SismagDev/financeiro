@@ -9,6 +9,7 @@ import { createLaunches } from '../src/lancamentos/lancamentos.service';
 import { createSettlement } from '../src/lancamentos/settlement.service';
 import { listRecords, dashboardSummary } from '../src/resources/list.service';
 import { listSchema, settingsSchema } from '../src/conciliacao/conciliacao.schemas';
+import { updateCompanySettings } from '../src/empresas/empresas.service';
 import { fixtureOfx } from './fixtures/conciliacao';
 
 async function run(){
@@ -184,6 +185,41 @@ async function run(){
         assert.equal(fees.length,3);
         assert.ok(fees.every(f=>Number(f.valor_centavos)===100&&f.natureza_financeira==='retencao'&&f.banco_id===null&&f.plano_conta_id===plan));
         assert.equal((await service.contabilizarTaxas(e,user,{cartoes:cardIds,plano_conta_id:plan,retencao_confirmada:true,agrupamento:'diario'})).contas_criadas,0);
+        const periodClient=await pool.connect();
+        try {
+            await periodClient.query('BEGIN');
+            for(const [name,due] of [['Aberta antiga','2018-01-01'],['Início incluso','2026-09-01'],['Fim incluso','2026-11-01'],['Após o fim','2026-11-02']]) {
+                await createLaunches(e,{descricao:`Período teste ${name}`,tipo:'pagar',valor:11,data_vencimento:due,banco_id:bank},periodClient);
+            }
+            const paid=await createLaunches(e,{descricao:'Período teste Paga em 2026',tipo:'pagar',valor:11,data_vencimento:'2018-01-01',banco_id:bank},periodClient);
+            await createSettlement(periodClient,e,'movimentacoes',{lancamentoId:paid.id!,formaPagamentoId:form,bancoId:bank,valor:11,data:'2026-10-10'});
+            await periodClient.query('COMMIT');
+        } finally {periodClient.release();}
+        const automaticQuery=listSchema.parse({bancos:bank,busca:'Período teste'});
+        const automatic=await service.listar(e,automaticQuery);
+        assert.deepEqual(automatic.periodo_financeiro,{de:'2026-08-01',ate:'2026-11-01'},'busca textual não estreita a janela dos extratos do banco');
+        assert.deepEqual(automatic.financeiros.map(f=>f.descricao),['Período teste Fim incluso','Período teste Paga em 2026','Período teste Início incluso']);
+        assert.equal(automatic.financeiros[1].vencimento,'2018-01-01','baixa de 2026 preserva o vencimento de 2018');
+        const custom=listSchema.parse({...automaticQuery,financeiro_periodo:'personalizado',financeiro_de:'2018-01-01',financeiro_ate:'2026-10-31'});
+        assert.ok((await service.listar(e,custom)).financeiros.some(f=>f.descricao==='Período teste Aberta antiga'));
+        const bankPeriod=listSchema.parse({bancos:bank,de:'2026-10-01',ate:'2026-10-31',status:'todos'});
+        const beforeLimit=await service.listar(e,bankPeriod);
+        assert.deepEqual(beforeLimit.periodo_financeiro,{de:'2026-09-01',ate:'2026-11-01'});
+        await service.salvarConfig(e,user,settingsSchema.parse({plano_taxas_id:plan,data_inicio_conciliacao:'2026-09-01'}));
+        assert.equal((await service.dadosIniciais(e)).config.data_inicio_conciliacao,'2026-09-01');
+        await updateCompanySettings(e,{nome:'Empresa sintética A',caixa_data_inicio:'2026-10-01',data_inicio_conciliacao:'2026-11-01'});
+        assert.equal((await service.dadosIniciais(e)).config.plano_taxas_id,plan,'alterar a data na empresa preserva as outras configurações');
+        const afterLimit=await service.listar(e,bankPeriod);
+        assert.equal(afterLimit.indicadores.total,beforeLimit.indicadores.total,'limite do Financeiro não corta o extrato');
+        assert.ok(afterLimit.financeiros.every(f=>f.data>='2026-11-01'));
+        assert.equal((await service.listar(e,custom)).financeiros.length,0,'período personalizado respeita a data inicial');
+        assert.equal((await service.dadosIniciais(e2)).config.data_inicio_conciliacao,undefined);
+        await service.salvarConfig(e,user,settingsSchema.parse({plano_taxas_id:plan}));
+        assert.equal((await service.dadosIniciais(e)).config.data_inicio_conciliacao,'2026-11-01','clientes anteriores preservam a data inicial');
+        await updateCompanySettings(e,{nome:'Empresa sintética A',data_inicio_conciliacao:null});
+        assert.equal((await service.dadosIniciais(e)).config.data_inicio_conciliacao,null);
+        assert.ok((await service.listar(e,custom)).financeiros.some(f=>f.descricao==='Período teste Aberta antiga'));
+        console.log('OK: período independente, limites inclusivos, baixa de conta antiga, filtro personalizado e data inicial por empresa.');
         console.log('OK: migration idempotente, várias contas Itaú, prévia/repetição, isolamento, sugestões, concorrência real de importação/alocação, parcialidade, reversão, proteção de baixas/formas, lançamento rápido.');
         console.log('OK: bruto 100 → retenção 3 → repasse 97 → trânsito zero; nenhuma receita duplicada ou saída fictícia; estorno do repasse; depósito físico com disponibilidade; Gestão de Caixa e dashboard.');
         console.log('OK: busca por adquirente nas listas/indicadores, depósito genérico, sugestões de cartão sem escrita, composição além da página e confirmação pelo vínculo transacional existente.');

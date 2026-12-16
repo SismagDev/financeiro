@@ -138,10 +138,27 @@ export async function listar(empresa: string, q: ListInput) {
             COUNT(*) FILTER(WHERE revisao)::int revisao FROM filtered`,params.slice(0,5))).rows[0];
         const movimentos = (await client.query(`${bankSql} SELECT id,empresa_id,banco_id,data,valor_centavos,descricao,revisao,ignorado_motivo,disponivel FROM filtered
             WHERE ($6='todos' OR ($6='pendentes' AND disponivel>0 AND ignorado_motivo IS NULL) OR ($6='conciliados' AND disponivel=0)) ORDER BY data,id`,params)).rows;
-        const financeiros = q.modo === 'cartoes' ? [] : (await client.query(`WITH base AS(${financialSql}) SELECT * FROM base WHERE ${filter} AND ($6='todos' OR ($6='pendentes' AND disponivel>0) OR ($6='conciliados' AND disponivel=0)) ORDER BY data,id LIMIT 50 OFFSET ${offset}`,params)).rows;
+        const periodoFinanceiro = q.modo === 'cartoes' ? null : (await client.query<{de: string | null; ate: string | null}>(`
+            WITH periodo AS (
+                SELECT COALESCE($2::date,MIN(data::date)) inicio, COALESCE($3::date,MAX(data::date)) fim
+                FROM conciliacao_movimentos
+                WHERE $5='automatico' AND empresa_id=$1 AND ($4::uuid[] IS NULL OR banco_id=ANY($4::uuid[]))
+                    AND ($2::date IS NULL OR data::date >= $2::date) AND ($3::date IS NULL OR data::date <= $3::date)
+            )
+            SELECT GREATEST($6::date, CASE WHEN $5='personalizado' THEN $7::date
+                ELSE (date_trunc('month',inicio::timestamp)-interval '1 month')::date END)::text de,
+                (CASE WHEN $5='personalizado' THEN $8::date
+                ELSE (date_trunc('month',fim::timestamp)+interval '1 month')::date END)::text ate
+            FROM periodo WHERE $5='personalizado' OR (inicio IS NOT NULL AND fim IS NOT NULL)`,
+            [...params.slice(0,4),q.financeiro_periodo,config.data_inicio_conciliacao ?? null,q.financeiro_de ?? null,q.financeiro_ate ?? null])).rows[0] ?? null;
+        const financeiros = periodoFinanceiro ? (await client.query(`WITH base AS(${financialSql}) SELECT * FROM base WHERE ${filter}
+            AND ($6='todos' OR ($6='pendentes' AND disponivel>0) OR ($6='conciliados' AND disponivel=0))
+            ORDER BY data::date DESC,id,origem LIMIT 50 OFFSET ${offset}`,
+            [empresa,periodoFinanceiro.de,periodoFinanceiro.ate,...params.slice(3)])).rows : [];
         // A classificação de confiança considera candidatos fora da página visível e do texto buscado.
         const candidates=q.modo !== 'cartoes' && movimentos.length?(await client.query(`WITH base AS(${financialSql}) SELECT * FROM base WHERE disponivel>0 AND banco_id=ANY($2::uuid[])
-            AND disponivel=ANY($3::bigint[]) AND data::date BETWEEN $4::date-$6::int AND $5::date+$6::int LIMIT 5001`,[empresa,[...new Set(movimentos.map(m=>m.banco_id))],movimentos.map(m=>m.disponivel),movimentos[0].data,movimentos[movimentos.length-1].data,config.dias_tolerancia])).rows:[];
+            AND disponivel=ANY($3::bigint[]) AND data::date BETWEEN $4::date-$6::int AND $5::date+$6::int
+            AND ($7::date IS NULL OR data::date >= $7::date) LIMIT 5001`,[empresa,[...new Set(movimentos.map(m=>m.banco_id))],movimentos.map(m=>m.disponivel),movimentos[0].data,movimentos[movimentos.length-1].data,config.dias_tolerancia,config.data_inicio_conciliacao ?? null])).rows:[];
         const rejected=(await client.query('SELECT movimento_id,alvo_id,origem FROM conciliacao_rejeicoes WHERE empresa_id=$1 AND movimento_id=ANY($2::uuid[])',[empresa,movimentos.map(m=>m.id)])).rows;
         const suggestions: Record<string, ReturnType<typeof sugerir>> = Object.fromEntries(movimentos.map(m => [m.id,sugerir({...m,valor_centavos:Number(m.disponivel)*(Number(m.valor_centavos)>0?1:-1),data:new Date(m.data).toISOString()},candidates.map(f=>({...f,valor_centavos:Number(f.disponivel)})) as Candidato[],config.dias_tolerancia).filter(s=>!rejected.some(r=>r.movimento_id===m.id&&r.alvo_id===s.id&&r.origem===s.origem)).map(s=>({...s,confianca:candidates.length>5000?'Ambígua':s.confianca}))]));
         const cardPool = q.modo === 'cartoes' && movimentos.length ? (await client.query(`SELECT c.id,c.empresa_id,c.adquirente_id,a.nome adquirente,a.bancos_destino,
@@ -162,7 +179,7 @@ export async function listar(empresa: string, q: ListInput) {
         // Os campos brutos ficam restritos aos cinquenta registros retornados, preservando o contrato da API.
         const dadosPagina = pagina.length ? (await client.query(`${bankSql} SELECT * FROM filtered WHERE id=ANY($6::uuid[]) ORDER BY array_position($6::uuid[],id)`,[...params.slice(0,5),pagina.map(m=>m.id)])).rows : [];
         const registrosSugeridos = new Map(candidates.map(c=>[c.origem+':'+c.id,c]));
-        return {movimentos:dadosPagina,financeiros,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
+        return {movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
             .map(([id,items])=>[id,items.map((s,index)=>({...s,...(index<3?{registro:registrosSugeridos.get(s.origem+':'+s.id)}:{})}))])),
             sugestoes_cartoes:Object.fromEntries(Object.entries(sugestoesCartoes).filter(([id])=>idsPagina.has(id))),indicadores:stats,pagina:q.pagina,limite:50};
     } finally {client.release();}
@@ -301,8 +318,13 @@ export async function salvarConfig(empresa:string,usuario:string,input:z.infer<t
             if (!plano.rowCount) error('Selecione um plano de despesas desta empresa.');
         }
         const old=await configurar(client,empresa);
-        await client.query(`INSERT INTO conciliacao_config(empresa_id,dados) VALUES($1,$2) ON CONFLICT(empresa_id) DO UPDATE SET dados=excluded.dados,updated_at=now()`,[empresa,JSON.stringify(input)]);
-        await auditar(client,empresa,usuario,'configuracao',{antes:old,depois:input});return input;
+        const result = await client.query<{dados: z.infer<typeof settingsSchema>}>(`INSERT INTO conciliacao_config(empresa_id,dados) VALUES($1,$2)
+            ON CONFLICT(empresa_id) DO UPDATE SET dados=CASE
+                WHEN excluded.dados ? 'data_inicio_conciliacao' OR NOT (conciliacao_config.dados ? 'data_inicio_conciliacao') THEN excluded.dados
+                ELSE excluded.dados || jsonb_build_object('data_inicio_conciliacao',conciliacao_config.dados->'data_inicio_conciliacao')
+            END,updated_at=now() RETURNING dados`,[empresa,JSON.stringify(input)]);
+        const updated = result.rows[0].dados;
+        await auditar(client,empresa,usuario,'configuracao',{antes:old,depois:updated});return updated;
     });
 }
 export async function contabilizarTaxas(empresa:string,usuario:string,input:z.infer<typeof feeSchema>) {

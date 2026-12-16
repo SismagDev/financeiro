@@ -10,13 +10,19 @@ async function run(){
   const attachmentAuthor=randomUUID(),missingAuthor=randomUUID();
   const cardCandidates=cardIds.map((id,i)=>({id,adquirente:'Rede',estabelecimento:'loja-rede',data:'2026-10-10',prevista:'2026-10-12',bandeira:'Visa',modalidade:'Débito',lote:'1234',disponivel:i?3900:5800}));
   const linked=new Set<string>();let cardLinked=false,failCardLink=true;const writes:{path:string;company:string|undefined;body:unknown}[]=[],errors:string[]=[];
+  const config={dias_tolerancia:3,tolerancia_centavos:1,confirmar_lote:false,mapeamentos:{},contratos:[],data_inicio_conciliacao:'2017-01-01'};
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(ids=>localStorage.setItem('fluxo-companies:audit',JSON.stringify(ids)),companies);
   await page.route('**/*',async route=>{
    const r=route.request(),u=new URL(r.url()),p=u.pathname,meta={total:0,pagina:1,paginas:1};
    if(r.resourceType()==='document')return route.continue();
    if(p==='/auth/me')return route.fulfill({json:{data:{id:'audit',nome:'Auditoria',role:'comum'}}});
-   if(p==='/empresas')return route.fulfill({json:{data:companies.map((id,i)=>({id,nome:`Empresa ${i+1}`,perfil:'comum',licenca_status:'ativa'}))}});
+   if(p==='/empresas')return route.fulfill({json:{data:companies.map((id,i)=>({id,nome:`Empresa ${i+1}`,perfil:'comum',licenca_status:'ativa',data_inicio_conciliacao:i===0?config.data_inicio_conciliacao:null}))}});
+   if(p===`/empresas/${companies[0]}`&&r.method()==='PATCH'){
+    const body=r.postDataJSON();writes.push({path:p,company:r.headers()['x-empresa-id'],body});
+    config.data_inicio_conciliacao=body.data_inicio_conciliacao;
+    return route.fulfill({json:{id:companies[0]}});
+   }
    if(p.startsWith('/conciliacao')){
     const company=r.headers()['x-empresa-id'];assert.ok(companies.includes(company));
     if(p==='/conciliacao/vinculos'&&r.method()==='POST'&&r.postDataJSON().alocacoes.some((a:{cartao_id?:string})=>a.cartao_id)&&failCardLink){failCardLink=false;return route.fulfill({status:409,json:{message:'Saldo alterado. Confira antes de tentar novamente.'}});}
@@ -27,7 +33,7 @@ async function run(){
      {id:'extrato',nome:'extrato.ofx',categoria:'banco',created_at:'2026-10-10',usuario_id:attachmentAuthor,usuario_nome:'Operadora de teste',registros:1,novos:1,existentes:0,banco:'Itaú',metadados:{}},
      {id:'legado',nome:'legado.ofx',categoria:'banco',created_at:'2026-10-01',usuario_id:missingAuthor,usuario_nome:null,registros:1,novos:1,existentes:0,banco:'Itaú',metadados:{}},
     ]});
-    if(p==='/conciliacao/dados')return route.fulfill({json:{bancos:banks.map((id,i)=>({id,descricao:'Itaú',agencia:i?'1234':'4840',conta:i?'567890':'273082'})),formas:[],planos:[],locais:[],adquirentes:[],config:{dias_tolerancia:3,tolerancia_centavos:1,confirmar_lote:false,mapeamentos:{},contratos:[]},ultima_operacao:null}});
+    if(p==='/conciliacao/dados')return route.fulfill({json:{bancos:banks.map((id,i)=>({id,descricao:'Itaú',agencia:i?'1234':'4840',conta:i?'567890':'273082'})),formas:[],planos:[],locais:[],adquirentes:[{id:'rede',nome:'Rede',bancos_destino:[banks[0]],estabelecimentos:['loja-rede']}],config,ultima_operacao:null}});
     if(p==='/conciliacao/'&&u.searchParams.get('modo')==='cartoes')return route.fulfill({json:{movimentos:cardLinked||company===companies[1]?[]:[{id:cardMovement,empresa_id:companies[0],banco_id:banks[0],descricao:'Crédito recebido',data:'2026-10-12',valor_centavos:'9700',disponivel:'9700',revisao:false,bruto:{FITID:'repasse'},ignorado_motivo:null}],financeiros:[],sugestoes:{},sugestoes_cartoes:{[cardMovement]:[{id:cardIds.join(','),cartoes:cardCandidates,valor_centavos:9700,pontos:80,confianca:'Possível correspondência',motivos:['Mesmo banco e líquido agrupado','Histórico não identifica a adquirente'],busca_limitada:false}]},indicadores:{total:1,conciliados:cardLinked?1:0,pendentes:cardLinked?0:1,pendente_centavos:cardLinked?'0':'9700',revisao:0}}});
     if(p==='/conciliacao/'){
      const rows=[{id:movement,record:settlement,descricao:'Gasolina',paid:'Gasolina paga'},{id:nextMovement,record:nextSettlement,descricao:'Material',paid:'Material pago'}].filter(m=>!linked.has(m.id)&&company!==companies[1]);
@@ -44,6 +50,17 @@ async function run(){
   assert.equal(writes.length,0);assert.equal(await page.getByRole('option',{name:'Todas as empresas'}).count(),0);
   await page.getByLabel('Empresa da conciliação').selectOption(companies[0]);
   await page.getByRole('heading',{name:'Movimentações do extrato'}).waitFor();
+  await page.getByText('Alterar período dos registros',{exact:true}).click();
+  await page.getByLabel('Registros de',{exact:true}).fill('2018-01-01');
+  const financialRequest=page.waitForRequest(r=>new URL(r.url()).searchParams.get('financeiro_periodo')==='personalizado');
+  await page.getByRole('button',{name:'Aplicar período',exact:true}).click();
+  const financialParams=new URL((await financialRequest).url()).searchParams;
+  assert.equal(financialParams.get('financeiro_de'),'2018-01-01');
+  assert.equal(financialParams.get('de'),null,'alterar o Financeiro não altera o filtro de datas do extrato');
+  await page.getByText('Período personalizado',{exact:true}).waitFor();
+  await page.getByText('Alterar período dos registros',{exact:true}).click();
+  await page.getByRole('button',{name:'Voltar ao período automático',exact:true}).click();
+  await page.getByText('Período automático',{exact:true}).waitFor();
   assert.equal(await page.locator('.recon-columns>section').first().getByText('Original',{exact:true}).count(),0,'movimentos não exibem o botão Original');
   await page.getByText('Possíveis vínculos primeiro · pontos decrescentes · data como desempate',{exact:true}).waitFor();
   async function checkScoreHelp(title:string){
@@ -123,8 +140,20 @@ async function run(){
   await cardHelp.click();
   await page.getByRole('button',{name:'Abrir configurações da conciliação',exact:true}).click();
   const settings=page.getByRole('dialog',{name:/Configurações — Empresa 1/});
-  await settings.getByRole('button',{name:'Ajuda: Local de recursos',exact:true}).click();
-  await settings.getByText('Trânsito Rede',{exact:false}).waitFor();
+  assert.equal(await settings.locator('input[type=date]').count(),1,'o modal da conciliação mantém somente a data de abertura do local');
+  await settings.getByText('Regras avançadas, contratos e modelos',{exact:true}).click();
+  assert.ok(!(await settings.getByLabel('Configuração avançada JSON').inputValue()).includes('data_inicio_conciliacao'));
+  await settings.getByText('Regras avançadas, contratos e modelos',{exact:true}).click();
+  await settings.getByRole('button',{name:'Rede',exact:true,pressed:true}).waitFor();
+  assert.equal(await settings.getByLabel('Nome',{exact:true}).inputValue(),'Rede');
+  await settings.getByRole('button',{name:'Nova adquirente',exact:true}).click();
+  assert.equal(await settings.getByLabel('Nome',{exact:true}).inputValue(),'');
+  await settings.getByRole('button',{name:'Ajuda: Locais de recursos',exact:true}).click();
+  await settings.getByText('Use Recursos e transferências',{exact:false}).waitFor();
+  await settings.getByLabel('Tipo de local',{exact:true}).selectOption('adquirente');
+  await settings.getByLabel('Adquirente que fará o repasse',{exact:true}).waitFor();
+  assert.equal(await settings.getByRole('combobox',{name:'Conta bancária do local',exact:true}).count(),0);
+  await settings.getByRole('heading',{name:'Contabilização automática de taxas',exact:true}).waitFor();
   await settings.getByRole('button',{name:'Fechar',exact:true}).click();
   await cardHelp.click();
   await checkScoreHelp('Conciliação de cartões · até 95 pontos');
@@ -198,6 +227,29 @@ async function run(){
   assert.deepEqual(writes[2],{path:'/conciliacao/vinculos',company:companies[0],body:{alocacoes:[{movimento_id:movement,movimentacao_id:settlement,valor_centavos:5000},{movimento_id:nextMovement,movimentacao_id:nextSettlement,valor_centavos:5000}]}});
   assert.equal(writes.length,3,'um único pedido vincula todos os pares marcados');
   await review.getByRole('button',{name:'Fechar',exact:true}).click();
+  await page.getByRole('button',{name:'Configurações',exact:true}).click();
+  await settings.getByRole('button',{name:'Rede',exact:true,pressed:true}).waitFor();
+  assert.ok(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'configurações cabem no modal no celular');
+  await settings.getByRole('button',{name:'Fechar',exact:true}).click();
+  await page.setViewportSize({width:1440,height:1000});
+  async function openCompanySettings(){
+   await page.getByRole('button',{name:/Selecionar empresa:/}).click();
+   await page.getByRole('button',{name:'Configurações da empresa',exact:true}).click();
+   return page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Configurações da empresa',exact:true})});
+  }
+  const companySettings=await openCompanySettings();
+  const companyCutoff=companySettings.locator('input[name="data_inicio_conciliacao"]');
+  assert.equal(await companyCutoff.inputValue(),'2017-01-01','configurações da empresa carregam a data salva anteriormente');
+  assert.deepEqual(await companySettings.locator('input[type=date]').evaluateAll(inputs=>inputs.map(input=>input.getAttribute('name'))),['caixa_data_inicio','data_inicio_conciliacao']);
+  await companyCutoff.fill('2026-10-01');
+  await companySettings.getByRole('button',{name:'Salvar alterações',exact:true}).click();
+  await companySettings.waitFor({state:'hidden'});
+  assert.equal(writes[3].path,`/empresas/${companies[0]}`);
+  assert.equal(writes[3].company,companies[0]);
+  assert.equal((writes[3].body as {data_inicio_conciliacao:string}).data_inicio_conciliacao,'2026-10-01');
+  await openCompanySettings();
+  assert.equal(await companyCutoff.inputValue(),'2026-10-01');
+  await companySettings.getByRole('button',{name:'Cancelar',exact:true}).click();
   await page.getByLabel('Empresa da conciliação').selectOption(companies[1]);
   await page.getByText('Nenhum movimento neste filtro. Importe um extrato em Gerenciar anexos.').waitFor();
   assert.equal(await page.getByRole('checkbox',{name:'Selecionar movimento Gasolina'}).count(),0);

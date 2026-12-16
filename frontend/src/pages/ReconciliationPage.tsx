@@ -33,6 +33,42 @@ function canLinkReview(item:ReviewItem) {
         &&values.every(value=>Number.isSafeInteger(value)&&value>0)&&values.reduce((sum,value)=>sum+value,0)===Number(item.movement.disponivel);
 }
 const API=import.meta.env.VITE_API_URL||'http://localhost:3000';
+function FinancialPeriodFilter({period,custom,minimum,onChange}:{
+    period:Listing['periodo_financeiro']; custom:{de:string;ate:string}|null;
+    minimum?:string|null; onChange:(period:{de:string;ate:string}|null)=>void;
+}) {
+    const [error,setError]=useState('');
+    const range = period && [period.de && `de ${date(period.de)}`,period.ate && `até ${date(period.ate)}`].filter(Boolean).join(' ');
+    const outsideMinimum = period?.de && period.ate && period.de > period.ate;
+    return <div className="recon-financial-period">
+        <p><strong>Período {custom?'personalizado':'automático'}</strong>{outsideMinimum ? ' · A data inicial da conciliação é posterior ao fim deste período' :
+            period ? ` · ${range || 'Todas as datas'}` : ' · Aguardando um extrato ou período informado'}</p>
+        <p className="muted">Mais recentes primeiro</p>
+        <details>
+            <summary>Alterar período dos registros</summary>
+            <form key={JSON.stringify([custom,period])} onChange={()=>setError('')} onSubmit={event=>{
+                event.preventDefault();
+                const form=new FormData(event.currentTarget);
+                const de=String(form.get('financeiro_de')??''),ate=String(form.get('financeiro_ate')??'');
+                if(de&&ate&&de>ate){setError('A data final deve ser igual ou posterior à data inicial.');return;}
+                onChange({de,ate});
+            }}>
+                <p>O período automático vai do primeiro dia do mês anterior ao início do extrato até o primeiro dia do mês seguinte ao fim, inclusive.</p>
+                <p>Para buscar em um período mais amplo, ajuste as datas ou deixe um dos campos em branco.</p>
+                {minimum&&<p>Data inicial da conciliação nesta empresa <strong>{date(minimum)}</strong></p>}
+                <div className="recon-filters">
+                    <label>Registros de<DateInput name="financeiro_de" min={minimum??undefined} defaultValue={custom?.de||period?.de||''}/></label>
+                    <label>Registros até<DateInput name="financeiro_ate" min={minimum??undefined} defaultValue={outsideMinimum?'':custom?.ate||period?.ate||''}/></label>
+                </div>
+                {error&&<p className="inline-error" role="alert">{error}</p>}
+                <div className="recon-actions">
+                    <button className="button button-secondary">Aplicar período</button>
+                    {custom&&<button type="button" className="text-button" onClick={()=>onChange(null)}>Voltar ao período automático</button>}
+                </div>
+            </form>
+        </details>
+    </div>;
+}
 function Dialog({title,icon,onClose,children,className=''}:{title:string;icon?:string;onClose:()=>void;children:ReactNode;className?:string}) {
     const ref=useRef<HTMLDialogElement>(null);
     useEffect(()=>{const dialog=ref.current;dialog?.showModal();return()=>dialog?.close();},[]);
@@ -51,6 +87,7 @@ function Workspace({company}:{company:Company}) {
     const [loadedQuery,setLoadedQuery]=useState('');
     const [tab,setTab]=useState('banco'),[modal,setModal]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
     const [de,setDe]=useState(''),[ate,setAte]=useState(''),[search,setSearch]=useState(''),[status,setStatus]=useState('pendentes'),[page,setPage]=useState(1);
+    const [financialPeriod,setFinancialPeriod]=useState<{de:string;ate:string}|null>(null);
     const [banks,setBanks]=useState<string[]|null>(()=>{try{return JSON.parse(sessionStorage.getItem('conc-bancos:'+company.id)||'null');}catch{return null;}});
     const [movements,setMovements]=useState<string[]>([]),[selected,setSelected]=useState<Record<string,number>>({}),[cardIds,setCardIds]=useState<string[]>([]);
     const [reviewMode,setReviewMode]=useState('rapido'),[fastSelected,setFastSelected]=useState<string[]>([]);
@@ -69,14 +106,21 @@ function Workspace({company}:{company:Company}) {
         const value=await response.json().catch(()=>null);if(!response.ok)throw new Error(value?.message||'Não foi possível concluir a operação');return value;
     },[company.id]);
     const query=new URLSearchParams({...(de?{de}:{}),...(ate?{ate}:{}),busca:search,status,pagina:String(page),modo:tab==='cartoes'?'cartoes':'banco',...(banks!==null?{bancos:banks.join(',')}:{})}).toString();
-    const listing=loadedQuery===query?loadedListing:null,cards=loadedQuery===query?loadedCards:[];
+    const listQuery=new URLSearchParams(query);
+    if(tab==='banco'&&financialPeriod){
+        listQuery.set('financeiro_periodo','personalizado');
+        if(financialPeriod.de)listQuery.set('financeiro_de',financialPeriod.de);
+        if(financialPeriod.ate)listQuery.set('financeiro_ate',financialPeriod.ate);
+    }
+    const listingQuery=listQuery.toString();
+    const listing=loadedQuery===listingQuery?loadedListing:null,cards=loadedQuery===listingQuery?loadedCards:[];
     const refresh=useCallback(async()=>{
         const version=++loadVersion.current;
-        const [d,l,c,h,a,cs]=await Promise.all([request<Dados>('/dados'),request<Listing>('/?'+query),request<Card[]>('/cartoes?'+query),request<History[]>('/historico?'+query),request<Attachment[]>('/anexos'),request<Record<string,string|number>>('/cartoes/resumo?'+query)]);
+        const [d,l,c,h,a,cs]=await Promise.all([request<Dados>('/dados'),request<Listing>('/?'+listingQuery),request<Card[]>('/cartoes?'+query),request<History[]>('/historico?'+query),request<Attachment[]>('/anexos'),request<Record<string,string|number>>('/cartoes/resumo?'+query)]);
         if(version!==loadVersion.current)return;
-        setDados(d);setListing(l);setCards(c);setHistory(h);setAttachments(a);setCardSummary(cs);setLoadedQuery(query);setMovements([]);setSelected({});setCardIds([]);setCardSuggestion(null);setFinancialReview(null);setIgnoreOpen(null);setFastSelected([]);return l;
-    },[request,query]);
-    useEffect(()=>{let active=true;const version=loadVersion;void refresh().catch(e=>{if(active&&(e as Error).name!=='AbortError')setError((e as Error).message);});return()=>{active=false;version.current++;};},[refresh]);
+        setDados(d);setListing(l);setCards(c);setHistory(h);setAttachments(a);setCardSummary(cs);setLoadedQuery(listingQuery);setMovements([]);setSelected({});setCardIds([]);setCardSuggestion(null);setFinancialReview(null);setIgnoreOpen(null);setFastSelected([]);return l;
+    },[request,query,listingQuery]);
+    useEffect(()=>{let active=true;const version=loadVersion;void refresh().catch(e=>{if(active&&(e as Error).name!=='AbortError')setError((e as Error).message);});return()=>{active=false;version.current++;};},[refresh,company.data_inicio_conciliacao]);
     async function run(fn:()=>Promise<void>) {if(working.current)return;working.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message);}finally{working.current=false;setBusy(false);}}
     const toggleBank=(id:string)=>{const current=banks??dados!.bancos.map(b=>b.id);const next=current.includes(id)?current.filter(x=>x!==id):[...current,id];setBanks(next);sessionStorage.setItem('conc-bancos:'+company.id,JSON.stringify(next));setPage(1);};
     const currentMovement=listing?.movimentos.find(m=>m.id===movements[0]);
@@ -178,8 +222,8 @@ function Workspace({company}:{company:Company}) {
         <div className="recon-banks" aria-label="Filtrar contas bancárias">{dados.bancos.map(b=><button key={b.id} aria-pressed={banks===null||banks.includes(b.id)} className={`recon-bank ${banks===null||banks.includes(b.id)?'selected':''}`} onClick={()=>toggleBank(b.id)}><Icon name="bank"/><span><b>{b.descricao}</b><small>Ag. {b.agencia||'—'} · Conta {b.conta||'—'}</small></span></button>)}</div>
         <div className="recon-actions"><button className="text-button" onClick={()=>{setBanks(null);sessionStorage.removeItem('conc-bancos:'+company.id);setPage(1);}}>Selecionar todos</button><button className="text-button" onClick={()=>{setBanks([]);sessionStorage.setItem('conc-bancos:'+company.id,'[]');setPage(1);}}>Desmarcar todos</button></div>
         <div className="recon-filters panel">
-            <label>De<DateInput value={de} onChange={e=>{setDe(e.target.value);setPage(1);}}/></label>
-            <label>Até<DateInput value={ate} onChange={e=>{setAte(e.target.value);setPage(1);}}/></label>
+            <label>{tab==='banco'?'Extrato de':'De'}<DateInput value={de} onChange={e=>{setDe(e.target.value);setPage(1);}}/></label>
+            <label>{tab==='banco'?'Extrato até':'Até'}<DateInput value={ate} onChange={e=>{setAte(e.target.value);setPage(1);}}/></label>
             <label>{tab==='cartoes'?'Buscar adquirente, descrição ou valor':'Buscar descrição ou valor'}
                 <SearchInput value={search} onChange={value=>{setSearch(value);setPage(1);}} placeholder="Ex.: 50,00"/>
             </label>
@@ -188,7 +232,7 @@ function Workspace({company}:{company:Company}) {
             </label>
         </div>
         <div className="recon-tabs" role="tablist" aria-label="Conciliação">{[['banco','Conciliação bancária'],['cartoes','Conciliação de cartões'],['historico','Histórico de conciliações'],['recursos','Recursos e transferências']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);setPage(1);setSelected({});setMovements([]);}}>{label}</button>)}</div>
-        {loadedQuery!==query&&<p role="status">Carregando os dados deste filtro…</p>}
+        {loadedQuery!==listingQuery&&<p role="status">Carregando os dados deste filtro…</p>}
         {listing&&<div className="recon-metrics">{[['Conciliados',String(listing.indicadores.conciliados)],['Pendentes',`${listing.indicadores.pendentes} · ${money(listing.indicadores.pendente_centavos)}`],['Em revisão',String(listing.indicadores.revisao)]].map(([label,value])=><article className="panel" key={label}><span>{label}</span><strong>{value}</strong></article>)}</div>}
         {tab==='cartoes'&&<div className="recon-metrics">{[['Líquido esperado do relatório',money(cardSummary.liquido)],['Depósitos conciliados',money(cardSummary.observado_conciliado)],['Aguardando depósito',String(cardSummary.aguardando_deposito??'—')],['Taxas identificadas',money(cardSummary.taxas)],['Taxas contabilizadas',money(cardSummary.taxas_contabilizadas)],['Divergências / revisão',String(cardSummary.divergencias??'—')]].map(([label,value])=><article className="panel" key={label}><span>{label}</span><strong>{value}</strong></article>)}</div>}
         {(tab==='banco'||tab==='cartoes')&&listing&&<>
@@ -218,12 +262,16 @@ function Workspace({company}:{company:Company}) {
             <ReconciliationHelp key={tab} as="h2" title={tab==='banco'?'Registros do Financeiro':'Recebíveis das adquirentes'}>
                 {tab==='banco'?<>
                     <p>A <strong>baixa</strong> registra um pagamento ou recebimento. Use <strong>Vincular</strong> para ligar uma baixa existente ao extrato. Para contas pendentes, <strong>Baixar e conciliar</strong> faz os dois passos juntos.</p>
+                    <p>O período usa a data da baixa ou, para contas em aberto, o vencimento. Para localizar uma conta mais antiga em aberto, amplie o período dos registros.</p>
                 </>:<>
                     <p>Recebível é o valor da venda que a adquirente deve repassar. Compare o líquido, já descontadas as taxas, com o depósito. Um depósito pode reunir várias vendas.</p>
-                    <p>Antes do primeiro vínculo, crie o <strong>Trânsito da adquirente</strong> em <strong>Configurações → Local de recursos</strong>.</p>
+                    <p>Antes do primeiro vínculo, crie o <strong>Trânsito da adquirente</strong> em <strong>Configurações → Locais de recursos</strong>.</p>
                     <button type="button" className="button button-secondary" onClick={()=>setModal('config')}>Abrir configurações da conciliação</button>
                 </>}
-            </ReconciliationHelp>{(Object.keys(selected).length>0||reviewedFinancial)&&<p className="muted recon-order">Selecionados no topo para conferir o vínculo</p>}
+            </ReconciliationHelp>
+            {tab==='banco'&&<FinancialPeriodFilter period={listing.periodo_financeiro} custom={financialPeriod}
+                minimum={dados.config.data_inicio_conciliacao} onChange={period=>{setFinancialPeriod(period);setPage(1);}}/>}
+            {(Object.keys(selected).length>0||reviewedFinancial)&&<p className="muted recon-order">Selecionados no topo para conferir o vínculo</p>}
         {tab==='banco'?rightFinancials.map(f=><article className={`recon-row ${selected[f.origem+':'+f.id]||f===reviewedFinancial?'selected':''}`} key={f.origem+f.id}>
             <label className="recon-check"><input type="checkbox" aria-label={'Selecionar registro '+f.descricao} disabled={f.origem==='lancamentos'||!Number(f.disponivel)} checked={f.origem+':'+f.id in selected} onChange={()=>toggleFinancial(f)}/><span><b>{f.descricao}</b><small>{f.tipo==='pagar'?'A pagar':'A receber'} · {f.origem==='lancamentos'?'Pendente':'Baixa '+date(f.data)} · Venc. {date(f.vencimento)}</small><small>{bankText(f.banco_id)} · {f.forma_pagamento||'Sem baixa'}</small></span><strong>{money(f.disponivel)}</strong></label>
             {f.origem==='lancamentos'&&<button className="text-button" disabled={!currentMovement} onClick={()=>currentMovement&&quickOpen(currentMovement,f)}>Baixar e conciliar</button>}

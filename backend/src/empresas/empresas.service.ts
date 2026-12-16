@@ -2,6 +2,7 @@ import { pool } from "../db";
 
 export async function updateCompanySettings(id: string, settings: {
     nome: string; cnpj?: string | null; caixa_data_inicio?: string | null;
+    data_inicio_conciliacao?: string | null;
     contas_modo_valor?: "total" | "parcela"; vencimento_dias_urgente?: number;
     vencimento_dias_atencao?: number; avisar_contas_vencidas?: boolean;
 }) {
@@ -22,5 +23,13 @@ export async function updateCompanySettings(id: string, settings: {
         }
     }
     values.push(id);
-    return pool.query(`UPDATE empresas SET ${fields.join(", ")} WHERE id = $${values.length} RETURNING id`, values);
+    const update = `UPDATE empresas SET ${fields.join(", ")} WHERE id = $${values.length} RETURNING id`;
+    if (settings.data_inicio_conciliacao === undefined) return pool.query(update, values);
+
+    values.push(settings.data_inicio_conciliacao);
+    return pool.query(`WITH empresa AS (${update}), conciliacao AS (
+        INSERT INTO conciliacao_config (empresa_id, dados)
+        SELECT id, jsonb_build_object('data_inicio_conciliacao', $${values.length}::text) FROM empresa
+        ON CONFLICT (empresa_id) DO UPDATE SET dados = conciliacao_config.dados || excluded.dados, updated_at = now()
+    ) SELECT id FROM empresa`, values);
 }

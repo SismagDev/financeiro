@@ -66,6 +66,29 @@
 .recon-filters label { font-weight: 400; }
 .recon-filters :is(select, input) { font-weight: 400; height: 40px; border-color: var(--control-border); }
 .recon-filters .search-input { width: 100%; }
+
+.recon-financial-period {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.recon-financial-period p { margin: 0 0 6px; }
+.recon-financial-period summary { cursor: pointer; font-weight: 600; }
+.recon-financial-period form { padding-top: 10px; }
+.recon-financial-period .recon-filters { padding: 4px 0 10px; }
+.recon-financial-period input { width: 100%; min-width: 0; }
+.recon-settings { display: grid; gap: 16px; }
+.recon-settings-section { min-width: 0; padding: 16px; }
+.recon-settings-section h3 { margin: 0 0 8px; font-size: 16px; }
+.recon-settings-section p { margin: 0 0 12px; }
+.recon-settings-section .recon-fieldset { margin: 0; }
+.recon-settings-section .form-field { min-width: 0; }
+.recon-settings-section > .recon-actions { margin-bottom: 16px; }
+.recon-settings-section legend { margin-bottom: 10px; padding: 0; font-weight: 600; }
+.recon-settings-section summary { font-weight: 600; }
+.recon-settings-section[open] summary { margin-bottom: 12px; }
+.recon-location-list { margin: 0 0 12px; padding-inline-start: 20px; }
 .recon-check, .recon-check input { cursor: pointer; }
 .recon-check:has(input:disabled) { cursor: default; }
 .recon-positive { color: var(--income); }

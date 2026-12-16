@@ -856,10 +856,12 @@ function App({ logout }: { logout: () => void }) {
         setBusy(true);
         const values = Object.fromEntries(new FormData(event.currentTarget));
         const target = settingsCompany;
+        const reconciliationStart = values.data_inicio_conciliacao || null;
         try {
             await api(`/empresas/${target.id}`, {
                 method: "PATCH",
                 body: JSON.stringify({ nome: values.nome, caixa_data_inicio: values.caixa_data_inicio || null,
+                    ...(reconciliationStart !== (target.data_inicio_conciliacao ?? null) ? { data_inicio_conciliacao: reconciliationStart } : {}),
                     contas_modo_valor: values.contas_modo_valor, vencimento_dias_urgente: Number(values.vencimento_dias_urgente),
                     vencimento_dias_atencao: Number(values.vencimento_dias_atencao), avisar_contas_vencidas: values.avisar_contas_vencidas === "on",
                     ...(user?.role === "admin" ? { cnpj: values.cnpj || null } : {}) }),
@@ -1355,6 +1357,11 @@ function App({ logout }: { logout: () => void }) {
                                         <IconLabel name="calendar">Início da contabilização do caixa</IconLabel> <span className="optional-label">Opcional</span>
                                         <DateInput name="caixa_data_inicio" defaultValue={settingsCompany.caixa_data_inicio || ""} />
                                         <small>O caixa considera somente baixas nesta data ou posteriores. Em branco, considera todo o histórico.</small>
+                                    </label>
+                                    <label className="form-field full-field">
+                                        <IconLabel name="calendar">Data inicial da conciliação</IconLabel> <span className="optional-label">Opcional</span>
+                                        <DateInput name="data_inicio_conciliacao" defaultValue={settingsCompany.data_inicio_conciliacao || ""} />
+                                        <small>Limita os Registros do Financeiro e suas sugestões na conciliação bancária. O extrato pode ser de qualquer ano. Em branco, o período da conciliação define quais registros aparecem.</small>
                                     </label>
                                     <label className="form-field full-field"><IconLabel name="wallet">Valor inicial no cadastro de contas</IconLabel>
                                         <select name="contas_modo_valor" defaultValue={settingsCompany.contas_modo_valor || "total"}>

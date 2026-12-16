@@ -146,20 +146,18 @@
         padding-inline: 7px;
         min-width: 82px;
     }
-    /* O ícone (16px), o intervalo (5px) e 12px de padding cedem os 33px
-       da lixeira sem alterar a largura da tabela. */
-    .resource-lancamentos .launch-actions:has(> .row-delete) > .settle-row-button {
-        gap: 5px;
-        padding-inline: 10px;
-    }
-    .resource-lancamentos tr:is(:hover, :focus-within) .launch-actions:has(> .row-delete) {
-        & > .settle-row-button { padding-inline: 4px; }
-        & > .settle-row-button svg { display: none; }
-        & > .settle-row-button ~ .clone-row-button { margin-right: 33px; }
-    }
+    /* A lixeira aparece sem redimensionar a coluna ao mudar de linha. */
+    .resource-lancamentos .launch-actions:has(> .row-delete) > .clone-row-button { margin-right: 33px; }
+    .resource-lancamentos .launch-actions > .settle-row-button { gap: 3px; padding-inline: 4px; }
     .resource-lancamentos .launch-actions .row-delete { transition: none; }
 }
 
+.account-sum-start {
+    display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; margin-block: -6px;
+    border: 0; border-radius: 5px; background: transparent; color: var(--accent-hover);
+    font-size: 13px; line-height: 17px; font-weight: 600; cursor: pointer;
+}
+.account-sum-start:is(:hover, :focus-visible) { background: var(--accent-soft); }
 .page-lancamentos .list-toolbar, .account-sum-tools, .account-sum-tools [role="status"] {
     display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
@@ -168,6 +166,10 @@
     border-radius: var(--panel-radius); font-size: 13px; font-weight: 600;
 }
 .account-sum-tools strong { font-size: 15px; margin-left: auto; }
+@media (min-width: 761px) {
+    .page-lancamentos .account-sum-tools .button { height: 30px; min-height: 30px; padding-inline: 9px; }
+    .account-sum-tools [role="status"] { padding: 5px 10px; }
+}
 .page-lancamentos .resource-lancamentos .sum-check { width: 40px; padding: 0; }
 .sum-check label { display: grid; place-items: center; width: 40px; min-height: 40px; cursor: pointer; }
 .sum-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }

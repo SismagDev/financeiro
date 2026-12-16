@@ -269,7 +269,7 @@ export function ResourcePage({
                             <button className="button button-secondary" onClick={() => setSelection(null)}><Icon name="close" size={16} /> Encerrar soma</button>
                         </div>
                     ) : (
-                        <button className="button button-secondary" onClick={() => setSelection(new Map())}><Icon name="sum" size={18} /> Somar contas</button>
+                        <button className="account-sum-start" onClick={() => setSelection(new Map())}><Icon name="sum" size={16} /> Somar contas</button>
                     ))}
                     {!dateFilters && !showSettlement && <label className="search-box">
                         <SearchInput value={search} onChange={onSearch}

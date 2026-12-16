@@ -1243,7 +1243,7 @@ function App({ logout }: { logout: () => void }) {
                             />
                         ) : resource ? (
                             <ResourcePage
-                                key={company.id + resource.key}
+                                key={(resource.key === "lancamentos" ? selectedCompanyIds.join(",") : company.id) + resource.key}
                                 resource={resource}
                                 reportAction={reportAction}
                                 companies={companies}

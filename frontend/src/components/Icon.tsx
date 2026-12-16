@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 const paths: Record<string, ReactNode> = {
+  sum: <path d="M19 7V4H5l8 8-8 8h14v-3"/>,
   fluxo: <path stroke="none" fill="currentColor" d="M2 4h21l-4 5H2zm0 7h15l-4 5H2zm0 7h9l-4 5H2z"/>,
   arrowRight: <path d="M4 12h16m-6-6 6 6-6 6"/>,
   inbox: <><path d="M3 13 6 4h12l3 9v7H3z"/><path d="M3 13h5l2 3h4l2-3h5"/></>,

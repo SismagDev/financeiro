@@ -54,7 +54,7 @@ export const resources: Resource[] = [
             ["data_vencimento", "Vencimento"],
             ["plano_conta_id", "Plano de contas"],
             ["valor", "Valor líquido"],
-            ["saldo", "Saldo para quitação"],
+            ["saldo", "Saldo restante"],
         ],
     },
     {

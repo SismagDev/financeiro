@@ -180,6 +180,28 @@ export function ResourcePage({
     const columns: [string, string][] = ["lancamentos", "baixas", "pessoas", "bancos"].includes(resource.key)
         ? [["empresa_identificador", "Empresa"], ...resource.columns.filter(([key]) => resource.key !== "lancamentos" || key !== "tipo")] : resource.columns;
     const showSettlement = resource.key === "lancamentos";
+    const [selection, setSelection] = useState<Map<string, { company: string; cents: number; receiving: boolean }> | null>(null);
+    const selectedCompany = selection?.values().next().value?.company;
+    const selectedTotals = useMemo(() => {
+        let pagar = 0, receber = 0;
+        selection?.forEach(({ cents, receiving }) => {
+            if (receiving) receber += cents;
+            else pagar += cents;
+        });
+        return { pagar, receber, saldo: receber - pagar };
+    }, [selection]);
+    const balanceColor = selectedTotals.saldo > 0 ? "var(--income)" : selectedTotals.saldo < 0 ? "var(--expense)" : "var(--ink)";
+    const selectionCount = selection?.size === 1 ? "1 conta selecionada" : `${selection?.size ?? 0} contas selecionadas`;
+    function toggleAccount(row: Row) {
+        const company = String(row.empresa_id);
+        if (!selection || (selectedCompany && selectedCompany !== company)) return;
+        const next = new Map(selection);
+        const id = String(row.id);
+        if (!next.delete(id)) {
+            next.set(id, { company, cents: Math.round(Number(row.valor) * 100), receiving: row.tipo === "receber" });
+        }
+        setSelection(next);
+    }
     const hasFilters = Boolean((personFilters && (!personFilters.mostrarClientes || !personFilters.mostrarFornecedores)) || search || dateFilters?.dataInicial || dateFilters?.dataFinal || dateFilters?.formaPagamento ||
         (dateFilters && (!dateFilters.mostrarRecebimentos || !dateFilters.mostrarPagamentos)) ||
         (lancamentoFilters && (lancamentoFilters.dataInicial || lancamentoFilters.dataFinal || lancamentoFilters.formaPagamento ||
@@ -236,6 +258,19 @@ export function ResourcePage({
                     <div className="list-count">
                         <b>{meta.total}</b> {meta.total === 1 ? "registro" : "registros"}
                     </div>
+                    {showSettlement && (selection ? (
+                        <div className="account-sum-tools">
+                            <div role="status">
+                                <Icon name="sum" size={18} />
+                                <span>{selectionCount}{selectedCompany && companies.length > 1 && ` · ${companies.find(c => c.id === selectedCompany)?.nome}`}</span>
+                                <strong style={{ color: balanceColor }}>Saldo {formatValue("valor", selectedTotals.saldo / 100)}</strong>
+                            </div>
+                            <button className="button button-secondary" disabled={!selection.size} onClick={() => setSelection(new Map())}>Limpar seleção</button>
+                            <button className="button button-secondary" onClick={() => setSelection(null)}><Icon name="close" size={16} /> Encerrar soma</button>
+                        </div>
+                    ) : (
+                        <button className="button button-secondary" onClick={() => setSelection(new Map())}><Icon name="sum" size={18} /> Somar contas</button>
+                    ))}
                     {!dateFilters && !showSettlement && <label className="search-box">
                         <SearchInput value={search} onChange={onSearch}
                             placeholder={showSettlement ? "Cliente ou descrição" : resource.key === "pessoas" ? "Nome, CPF ou celular" : "Buscar registros..."}
@@ -330,6 +365,7 @@ export function ResourcePage({
                     <table className={`data-table resource-table resource-${resource.key}`}>
                         <thead>
                             <tr>
+                                {selection && <th className="sum-check" aria-label="Selecionar para soma" />}
                                 {columns.map(([key, label]) => (
                                     <th key={key} className={columnClass(key)}
                                         aria-sort={sortable && sort.key === key ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
@@ -353,6 +389,8 @@ export function ResourcePage({
                         </thead>
                         <tbody>
                             {visibleRows.map((row, index) => {
+                                const otherCompany = !!selectedCompany && selectedCompany !== String(row.empresa_id);
+                                const checked = !otherCompany && selection?.has(String(row.id));
                                 const urgency = showSettlement ? accountDueUrgency(row, companies.find(company => company.id === row.empresa_id)) : null;
                                 return (
                                 <tr
@@ -365,6 +403,7 @@ export function ResourcePage({
                                               ? row.origem === "recebimentos" ? "income-row" : "expense-row"
                                               : resource.key === "formas" && row.ativo === false ? "inactive-payment-form" : ""
                                     }
+                                    data-summed={checked || undefined}
                                     key={String(row.empresa_id) + String(row.origem || "") + String(row.id || index)}
                                     tabIndex={0}
                                     aria-label={`Editar ${resource.singular}: ${row.numero || row.nome || row.descricao || "registro"}`}
@@ -373,6 +412,13 @@ export function ResourcePage({
                                         if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onEdit(row); }
                                     }}
                                 >
+                                    {selection && <td className="sum-check" onClick={event => event.stopPropagation()}>
+                                        <label title={otherCompany ? "Limpe a seleção para somar contas de outra empresa" : `Valor original: ${formatValue("valor", row.valor)}`}>
+                                            <input type="checkbox" checked={checked} disabled={otherCompany}
+                                                aria-label={`Somar conta ${row.numero} · ${row.descricao} · ${formatValue("valor", row.valor)}`}
+                                                onChange={() => toggleAccount(row)} />
+                                        </label>
+                                    </td>}
                                     {columns.map(([key, label]) => (
                                         <td key={key} data-label={label} className={`${columnClass(key)} ${showSettlement ? "account-col-" + key : ""}`}>
                                             {key === "data_vencimento" && showSettlement && urgency ? (
@@ -522,6 +568,14 @@ export function ResourcePage({
                     setActionMenu(null); actionTrigger.current?.focus(); action.run();
                 }}><Icon name={action.icon} size={18} />{action.label}</button>)}
             </div>, document.body)}
+            {selection && (
+                <section className="account-sum-summary" aria-label="Soma das contas selecionadas">
+                    <div><strong>Soma das contas selecionadas</strong><small>{selectionCount} · Valores originais</small></div>
+                    <div><small>Total selecionado a pagar</small><b style={{ color: "var(--expense)" }}>{formatValue("valor", selectedTotals.pagar / 100)}</b></div>
+                    <div><small>Total selecionado a receber</small><b style={{ color: "var(--income)" }}>{formatValue("valor", selectedTotals.receber / 100)}</b></div>
+                    <div><small>Saldo final</small><b style={{ color: balanceColor }}>{formatValue("valor", selectedTotals.saldo / 100)}</b></div>
+                </section>
+            )}
             {showSettlement && (
                 <section className="launch-summary">
                     <span>Resumo das contas filtradas</span>

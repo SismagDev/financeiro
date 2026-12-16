@@ -6,13 +6,15 @@
 .resource-table:not(.resource-lancamentos) .inactive-payment-form td.delete-actions { background: #eef0ef; }
 .resource-table:not(.resource-lancamentos) .inactive-payment-form:hover td.delete-actions { background: #e3e7e5; }
 .page-lancamentos .resource-lancamentos td.launch-actions { text-align: left; padding-right: 7px; }
-.page-lancamentos .resource-lancamentos td.launch-actions > .row-delete { position: static; transform: none; display: inline-flex; vertical-align: middle; margin-left: 3px; }
+@media (hover: none) {
+    .page-lancamentos .resource-lancamentos td.launch-actions > .row-delete { position: static; transform: none; display: inline-flex; vertical-align: middle; margin-left: 3px; }
+}
 .data-table .mobile-action-toggle { display: none !important; }
 .mobile-account-menu { position: fixed; z-index: 1000; width: 220px; max-width: calc(100vw / var(--app-zoom, 1) - 16px); max-height: calc(100dvh / var(--app-zoom, 1) - 16px); overflow: auto; padding: 6px; border: 1px solid var(--panel-border); border-radius: var(--panel-radius); background: var(--paper); box-shadow: var(--popover-shadow); }
 .mobile-account-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 10px; border: 0; border-radius: 5px; background: #fff; color: #17221e; text-align: left; cursor: pointer; }
 .mobile-account-menu button:is(:hover, :focus-visible) { background: #e3f1e9; outline: 2px solid #247c69; outline-offset: -2px; }
 @media (min-width: 761px) {
-    .resource-lancamentos td.account-col-saldo { min-width: 150px; }
+    .resource-lancamentos td.account-col-saldo { min-width: 126px; }
     .page-lancamentos .resource-lancamentos .launch-actions { position: sticky; right: 0; z-index: 2; box-shadow: -5px 0 8px #103e4714; }
     /* A lista precisa elevar também a célula sticky, que cria seu próprio contexto de empilhamento. */
     .page-lancamentos .resource-lancamentos .launch-actions:has(.combobox-results) { z-index: 4; }
@@ -49,6 +51,11 @@
 .resource-lancamentos .balance-cell .status-pill { justify-self: end; }
 .page-lancamentos .resource-lancamentos .account-description { width: 100%; padding-right: 0; }
 .page-lancamentos .resource-lancamentos td.account-description-cell { padding-right: 10px; }
+.resource-lancamentos .account-description .installment-tag {
+    background: #f7f9fa;
+    color: #334851;
+    box-shadow: inset 0 0 0 1px #acbdc2;
+}
 .resource-lancamentos .account-due-date > span { white-space: nowrap; }
 .resource-lancamentos .due-label { font-size: 11px; }
 .quick-settlement .combobox-toggle { padding: 0; }
@@ -60,10 +67,15 @@
 .resource-lancamentos .launch-actions .clone-row-button { background: var(--subtle); color: var(--ink); border-color: var(--panel-border); }
 .resource-lancamentos .launch-actions .clone-row-button:hover { background: var(--paper); }
 @media (min-width: 761px) {
-    .resource-lancamentos td.account-description-cell { min-width: 165px; }
+    .page-lancamentos .resource-lancamentos .account-description-cell {
+        width: 100%; min-width: 165px; max-width: none;
+    }
+    .resource-lancamentos .account-description { flex-wrap: wrap; }
+    .resource-lancamentos .account-description-text { flex-basis: 90px; }
+    .resource-lancamentos .account-description .document-tag { max-width: clamp(70px, 25%, 100px); }
     .resource-lancamentos .balance-cell small { white-space: nowrap; }
     .page-lancamentos .resource-lancamentos :is(.account-col-pessoa_id, .account-col-plano_conta_id) {
-        white-space: normal; overflow-wrap: anywhere; max-width: 255px; min-width: 100px;
+        white-space: normal; overflow-wrap: anywhere; min-width: clamp(128px, 10vw, 185px);
     }
 }
 @media (max-width: 760px) {
@@ -121,10 +133,72 @@
 @media (min-width: 761px) and (max-width: 1150px) {
     .page-lancamentos .resource-lancamentos :is(th, td) { padding-inline: 4px; }
     .page-lancamentos .resource-lancamentos tbody td { font-size: 12px; }
-    .page-lancamentos .resource-lancamentos td.account-description-cell { min-width: 128px; width: auto; }
+    .page-lancamentos .resource-lancamentos td.account-description-cell { min-width: 128px; }
     .page-lancamentos .account-description { flex-wrap: wrap; gap: 2px; }
     .page-lancamentos .account-description-text { flex-basis: 100%; }
     .page-lancamentos .resource-lancamentos .account-col-saldo { min-width: 120px; }
     .page-lancamentos .resource-lancamentos .launch-actions { padding-inline: 2px; }
     .page-lancamentos .launch-actions .settle-row-button { padding-inline: 5px; }
+}
+
+@media (min-width: 761px) and (hover: hover) {
+    .page-lancamentos .resource-lancamentos td.launch-actions {
+        padding-inline: 7px;
+        min-width: 82px;
+    }
+    /* O ícone (16px), o intervalo (5px) e 12px de padding cedem os 33px
+       da lixeira sem alterar a largura da tabela. */
+    .resource-lancamentos .launch-actions:has(> .row-delete) > .settle-row-button {
+        gap: 5px;
+        padding-inline: 10px;
+    }
+    .resource-lancamentos tr:is(:hover, :focus-within) .launch-actions:has(> .row-delete) {
+        & > .settle-row-button { padding-inline: 4px; }
+        & > .settle-row-button svg { display: none; }
+        & > .settle-row-button ~ .clone-row-button { margin-right: 33px; }
+    }
+    .resource-lancamentos .launch-actions .row-delete { transition: none; }
+}
+
+.page-lancamentos .list-toolbar, .account-sum-tools, .account-sum-tools [role="status"] {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.account-sum-tools [role="status"] {
+    background: var(--accent-soft); color: var(--accent-hover); padding: 8px 12px;
+    border-radius: var(--panel-radius); font-size: 13px; font-weight: 600;
+}
+.account-sum-tools strong { font-size: 15px; margin-left: auto; }
+.page-lancamentos .resource-lancamentos .sum-check { width: 40px; padding: 0; }
+.sum-check label { display: grid; place-items: center; width: 40px; min-height: 40px; cursor: pointer; }
+.sum-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.sum-check label:has(:disabled), .sum-check input:disabled { cursor: not-allowed; }
+.page-lancamentos .resource-lancamentos tr[data-summed] {
+    --row-tint: color-mix(in srgb, var(--row-accent) 12%, var(--paper));
+    --row-hover: color-mix(in srgb, var(--row-accent) 16%, var(--paper));
+}
+.account-sum-summary {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; margin-top: 14px;
+    padding: 14px 18px; background: var(--accent-soft); border-left: 4px solid var(--accent);
+    border-radius: var(--panel-radius); color: var(--accent-hover); font-size: 14px;
+}
+.account-sum-summary div { display: grid; gap: 4px; text-align: right; }
+.account-sum-summary div:first-child { text-align: left; margin-right: auto; }
+.account-sum-summary small { font-size: 12px; font-weight: 600; }
+.account-sum-summary b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.account-sum-summary div:last-child b { font-size: 18px; }
+@media (max-width: 760px) {
+    .page-lancamentos .list-count { width: auto; }
+    .account-sum-tools, .account-sum-tools [role="status"] { width: 100%; }
+    .account-sum-tools .button { flex: 1 0 auto; padding-inline: 6px; }
+    .page-lancamentos .resource-lancamentos tbody tr > .sum-check {
+        grid-area: 1 / 1; align-self: start; justify-self: start; z-index: 1; padding: 0;
+    }
+    .page-lancamentos .resource-lancamentos tbody tr > .sum-check + .account-col-empresa_identificador {
+        padding-left: 40px; align-self: center;
+    }
+    .account-sum-summary { display: grid; gap: 10px; padding: 12px; }
+    .account-sum-summary div:not(:first-child) {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px;
+    }
+    .account-sum-summary div:last-child { border-top: 1px solid var(--control-border); padding-top: 8px; }
 }

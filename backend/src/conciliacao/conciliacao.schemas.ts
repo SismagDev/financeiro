@@ -12,8 +12,12 @@ export type ImportInput = z.infer<typeof importSchema>;
 export const listSchema = z.object({ de: z.string().date().optional(), ate: z.string().date().optional(), bancos: z.string().max(5000).optional(),
     financeiro_periodo: z.enum(['automatico','personalizado']).default('automatico'),
     financeiro_de: z.string().date().optional(), financeiro_ate: z.string().date().optional(),
+    previa_cartoes: z.literal('1').optional(),
     modo: z.enum(['banco','cartoes']).default('banco'),
     busca: z.string().trim().max(200).default(''), status: z.enum(['pendentes','conciliados','todos']).default('pendentes'),
+    modalidade: z.string().trim().min(1).optional(),
+    bandeira: z.string().trim().min(1).optional(),
+    estabelecimento: z.string().trim().min(1).optional(),
     pagina: z.coerce.number().int().min(1).max(100000).default(1) }).strict()
     .refine(v => !v.de || !v.ate || v.de <= v.ate, 'Período inválido')
     .refine(v => !v.financeiro_de || !v.financeiro_ate || v.financeiro_de <= v.financeiro_ate, 'Período dos registros do Financeiro inválido');
@@ -21,7 +25,15 @@ export type ListInput = z.infer<typeof listSchema>;
 export const allocationSchema = z.object({ movimento_id: uuid, valor_centavos: cents,
     movimentacao_id: uuid.optional(), recebimento_id: uuid.optional(), cartao_id: uuid.optional(), transferencia_id: uuid.optional() }).strict()
     .refine(v => [v.movimentacao_id,v.recebimento_id,v.cartao_id,v.transferencia_id].filter(Boolean).length === 1, 'Selecione exatamente um destino');
-export const linkSchema = z.object({ alocacoes: z.array(allocationSchema).min(1).max(100) }).strict();
+export const automaticLinkSchema = z.object({
+    filtros: listSchema.refine(q => q.modo === 'cartoes'),
+    minimo: z.number().int().min(80),
+    previa: z.string().length(64),
+}).strict();
+export const linkSchema = z.union([
+    z.object({ alocacoes: z.array(allocationSchema).min(1).max(100) }).strict(),
+    automaticLinkSchema,
+]);
 export const quickSchema = z.object({ movimento_id: uuid, lancamento_id: uuid.optional(), descricao: z.string().trim().min(1).max(250),
     vencimento: z.string().date(), forma_pagamento_id: uuid, plano_conta_id: uuid.optional(), pessoa_id: uuid.optional(),
     num_doc: z.string().max(100).optional(), observacoes: z.string().max(5000).optional(), valor_centavos: cents.optional() }).strict();

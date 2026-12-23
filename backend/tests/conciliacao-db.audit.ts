@@ -10,6 +10,7 @@ import { createSettlement } from '../src/lancamentos/settlement.service';
 import { listRecords, dashboardSummary } from '../src/resources/list.service';
 import { listSchema, settingsSchema } from '../src/conciliacao/conciliacao.schemas';
 import { updateCompanySettings } from '../src/empresas/empresas.service';
+import { hash } from '../src/conciliacao/importadores';
 import { fixtureOfx } from './fixtures/conciliacao';
 
 async function run(){
@@ -100,7 +101,7 @@ async function run(){
         await service.salvarAdquirente(e,user,{...acquirerInput,abertura:{valor_centavos:0,data:'2026-10-01'}},a.id);
         await service.salvarAdquirente(e,user,acquirerInput,a.id);
         assert.deepEqual(await loadTransit(a.id),[{...automaticTransit,abertura_centavos:'0',abertura_data:'2026-10-01'}]);
-        const csv=Buffer.from('data;status;bruto;liquido;mdr;taxas;id;loja\n10/10/2026;aprovada;100,00;97,00;3,00;3,00;v1;loja').toString('base64');
+        const csv=Buffer.from('data;status;bruto;liquido;mdr;taxas;id;loja\n08/10/2026;aprovada;100,00;97,00;3,00;3,00;v1;loja').toString('base64');
         const cardInput={categoria:'cartao' as const,adquirente_id:a.id,nome:'mp.csv',formato:'csv' as const,arquivo:csv,confirmar:false,mapeamento:{decimal:',' as const,data_formato:'br' as const,colunas:{data:'data',status:'status',bruto:'bruto',liquido:'liquido',mdr:'mdr',taxas:'taxas',identificador:'id',estabelecimento:'loja'}}};
         const cp=await service.importar(e,user,cardInput);await service.importar(e,user,{...cardInput,confirmar:true,previa_hash:cp.previa_hash});
         const card=(await service.listarCartoes(e,q))[0];assert.equal(card.revisao,false);
@@ -123,9 +124,8 @@ async function run(){
         const dm=(await pool.query("SELECT id FROM conciliacao_movimentos WHERE identidade='id:deposito'")).rows[0];
         const beforeSuggestions=(await pool.query('SELECT (SELECT COUNT(*) FROM conciliacao_vinculos) vinculos,(SELECT COUNT(*) FROM conciliacao_transferencias) transferencias')).rows[0];
         const cardListing=await service.listar(e,acquirerSearch);
-        assert.ok(cardListing.movimentos.some(m=>m.id===dm.id),'busca por adquirente mantém depósito com descrição genérica na conta de destino');
-        assert.ok(cardListing.movimentos.every(m=>Number(m.valor_centavos)>0),'aba de cartões consulta depósitos');
-        assert.equal(cardListing.sugestoes_cartoes[dm.id][0].cartoes[0].id,card.id);
+        assert.ok(!cardListing.movimentos.some(m=>m.id===dm.id),'aba de cartões esconde depósito sem RECEBIMENTO REDE');
+        assert.ok((await service.listar(e,{...q,busca:'Repasse'})).movimentos.some(m=>m.id===dm.id),'conciliação bancária mantém o depósito genérico');
         assert.deepEqual((await pool.query('SELECT (SELECT COUNT(*) FROM conciliacao_vinculos) vinculos,(SELECT COUNT(*) FROM conciliacao_transferencias) transferencias')).rows[0],beforeSuggestions,'sugerir não grava vínculos nem repasses');
         assert.equal((await service.listar(e2,acquirerSearch)).movimentos.length,0,'sugestões não atravessam empresas');
         await service.vincular(e,user,[{movimento_id:dm.id,cartao_id:card.id,valor_centavos:9700}]);
@@ -150,24 +150,37 @@ async function run(){
         const races=await Promise.allSettled([service.importar(e,user,{...concurrent,confirmar:true,previa_hash:concurrentPreview.previa_hash}),service.importar(e,user,{...concurrent,confirmar:true,previa_hash:concurrentPreview.previa_hash})]);
         assert.equal(races.filter(r=>r.status==='fulfilled').length,1);
         assert.equal((await pool.query("SELECT COUNT(*)::int n FROM conciliacao_movimentos WHERE identidade='id:concorrente'")).rows[0].n,1);
-        // Adquirente Rede: grupo cujas vendas estão além da primeira página e cujo depósito tem texto genérico.
+        // Adquirente Rede: grupo cujas vendas estão além da primeira página.
         const rede=(await pool.query<{id:string}>(`INSERT INTO conciliacao_adquirentes(empresa_id,nome,bancos_destino,estabelecimentos)
-            VALUES($1,'Rede',$2,'["rede-loja"]') RETURNING id`,[e,[bank]])).rows[0];
-        const groupCsv=['data;status;bruto;liquido;mdr;taxas;id;loja;prevista',
-            ...Array.from({length:50},(_,i)=>`01/09/2026;aprovada;200,00;200,00;0,00;0,00;filler-${i};rede-loja;12/10/2026`),
-            ...['50,00','30,00','17,00'].map((v,i)=>`10/10/2026;aprovada;${['51,00','31,00','18,00'][i]};${v};1,00;1,00;grupo-${i};rede-loja;12/10/2026`)].join('\n');
-        const groupInput={...cardInput,adquirente_id:rede.id,arquivo:Buffer.from(groupCsv).toString('base64'),mapeamento:{...cardInput.mapeamento,colunas:{...cardInput.mapeamento.colunas,prevista:'prevista'}}};
+            VALUES($1,'Rede',$2,'["75443708"]') RETURNING id`,[e,[bank]])).rows[0];
+        const groupCsv=['data;status;bruto;liquido;mdr;taxas;id;loja;prevista;bandeira;modalidade',
+            ...Array.from({length:50},(_,i)=>`01/09/2026;aprovada;200,00;200,00;0,00;0,00;filler-${i};75443708;13/10/2026;Mastercard;Crédito`),
+            ...['50,00','30,00','17,00'].map((v,i)=>`10/10/2026;aprovada;${['51,00','31,00','18,00'][i]};${v};1,00;1,00;grupo-${i};75443708;13/10/2026;Visa;Crédito`)].join('\n');
+        const groupInput={...cardInput,adquirente_id:rede.id,arquivo:Buffer.from(groupCsv).toString('base64'),mapeamento:{...cardInput.mapeamento,colunas:{...cardInput.mapeamento.colunas,prevista:'prevista',bandeira:'bandeira',modalidade:'modalidade'}}};
         const groupPreview=await service.importar(e,user,groupInput);await service.importar(e,user,{...groupInput,confirmar:true,previa_hash:groupPreview.previa_hash});
         const firstPage=await service.listarCartoes(e,{...q,busca:'Rede',modo:'cartoes'});assert.equal(firstPage.length,50);
-        const groupedDeposit={...input,arquivo:Buffer.from(fixtureOfx('grupo-rede','97.00','4840273082','Crédito recebido').replace('20261010120000','20261012120000')).toString('base64')};
+        const groupedDeposit={...input,arquivo:Buffer.from(fixtureOfx('grupo-rede','97.00','4840273082','RECEBIMENTO REDE VISA CD0075443708').replace('20261010120000','20261013120000')).toString('base64')};
         const groupedPreview=await service.importar(e,user,groupedDeposit);await service.importar(e,user,{...groupedDeposit,confirmar:true,previa_hash:groupedPreview.previa_hash});
-        const groupQuery={...q,modo:'cartoes' as const,busca:'Rede',de:'2026-10-12',ate:'2026-10-12'};
+        const groupQuery={...q,modo:'cartoes' as const,busca:'Rede',de:'2026-10-13',ate:'2026-10-13'};
         const groups=await service.listar(e,groupQuery),groupMovement=groups.movimentos.find(m=>m.identidade==='id:grupo-rede')!;
         const suggestion=groups.sugestoes_cartoes[groupMovement.id][0];
         assert.equal(suggestion.cartoes.length,3);assert.equal(suggestion.valor_centavos,9700);
+        const cardFilters={modalidade:'Crédito',bandeira:'Visa',estabelecimento:'75443708'};
+        const filteredQuery=listSchema.parse({...q,modo:'cartoes',...cardFilters});
+        assert.equal((await service.listarCartoes(e,filteredQuery)).length,3,'filtros consideram vendas além da primeira página');
+        assert.equal((await service.resumoCartoes(e,filteredQuery)).liquido,'9700');
+        assert.deepEqual(groups.filtros_cartoes.bandeira,['Mastercard','Visa']);
+        const filteredSuggestions=await service.listar(e,{...groupQuery,...cardFilters});
+        assert.deepEqual(filteredSuggestions.sugestoes_cartoes[groupMovement.id],[suggestion]);
+        assert.equal((await service.listar(e,{...groupQuery,modalidade:'Débito'})).movimentos.length,0);
+        const excluded={...groupQuery,...cardFilters,bandeira:'Mastercard'};
+        const excludedListing=await service.listar(e,excluded);
+        assert.equal(excludedListing.movimentos.length,0);
+        assert.equal(excludedListing.indicadores.total,0);
+        assert.deepEqual((await service.listar(e,{...excluded,previa_cartoes:'1'})).lote,[]);
         assert.ok(suggestion.cartoes.every(c=>!firstPage.some(p=>p.id===c.id)),'candidatos fora da página continuam revisáveis na sugestão');
         await pool.query(`INSERT INTO conciliacao_movimentos(empresa_id,banco_id,anexo_id,identidade,assinatura,data,data_original,valor_centavos,descricao,descricao_normalizada,bruto)
-            SELECT $1,$2,$3,'ordem-cartoes:'||n,'fixture-cartoes-'||n,'2026-09-01'::timestamptz,'20260901',1,'Crédito sem vínculo '||n,'credito sem vinculo','{}'::jsonb FROM generate_series(1,51) n`,[e,bank,m.anexo_id]);
+            SELECT $1,$2,$3,'ordem-cartoes:'||n,'fixture-cartoes-'||n,'2026-09-01'::timestamptz,'20260901',1,'RECEBIMENTO REDE sem vínculo '||n,'recebimento rede sem vinculo','{}'::jsonb FROM generate_series(1,51) n`,[e,bank,m.anexo_id]);
         const cardOrderQuery={...q,modo:'cartoes' as const,busca:'Rede'};
         const cardPage=await service.listar(e,cardOrderQuery),cardPage2=await service.listar(e,{...cardOrderQuery,pagina:2});
         assert.ok(cardPage.movimentos.some(row=>row.id===groupMovement.id),'sugestão de cartão aparece na primeira página antes dos 51 créditos anteriores');
@@ -184,7 +197,13 @@ async function run(){
         await assert.rejects(service.vincular(e,user,cardAllocations),/Escolha o plano de despesas/);
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,1,'repasse sem plano é revertido');
         await service.salvarConfig(e,user,settingsSchema.parse({plano_taxas_id:plan}));
-        await service.vincular(e,user,cardAllocations);
+        const batchQuery={...groupQuery,...cardFilters};
+        const {lote}=await service.listar(e,{...batchQuery,previa_cartoes:'1'});
+        assert.equal(lote?.length,1);
+        const batch={filtros:batchQuery,minimo:90,previa:hash(JSON.stringify(lote))};
+        await assert.rejects(service.vincular(e,user,{...batch,minimo:suggestion.pontos+1}),/Nenhum vínculo/);
+        await service.vincular(e,user,batch);
+        await assert.rejects(service.vincular(e,user,batch),/sugestões mudaram/);
         assert.equal((await loadTransit(rede.id)).length,1,'o primeiro repasse cria um único trânsito para o cadastro antigo');
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,0,'confirmar composição remove depósito das pendências');
         const cardIds = cardAllocations.map(a=>a.cartao_id);

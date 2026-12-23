@@ -115,3 +115,6 @@
     .recon-filters label:has(.search-input), .recon-filters label:has(select) { grid-column: 1 / -1; }
     .recon-filters input[type=date] { padding-inline: 5px; font-size: 15px; }
 }
+
+.recon-batch-list { max-height: 48vh; overflow-y: auto; }
+.recon-batch-list .recon-row { display: grid; line-height: 1.5; }

@@ -4,14 +4,16 @@ export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boole
     return <>
         <p>Use os pontos para decidir quais sugestões revisar primeiro.</p>
         {cards ? <>
-            <h3>Conciliação de cartões · até 95 pontos</h3>
+            <h3>Conciliação de cartões · até 115 pontos</h3>
             <ul>
                 <li><strong>60 pontos</strong> se o banco de destino coincide e os líquidos disponíveis de um ou mais recebíveis somam o saldo do depósito.</li>
-                <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem previsão, vale a data da venda, até o dia do depósito e dentro da tolerância.</li>
+                <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem previsão, a tolerância começa no primeiro dia útil após a venda.</li>
+                <li><strong>+10 pontos</strong> pelo mesmo estabelecimento. Números divergentes impedem a sugestão.</li>
+                <li><strong>+10 pontos</strong> se o crédito ocorrer no primeiro dia útil após todas as vendas. Créditos anteriores ficam de fora. Sábados, domingos e feriados nacionais não contam.</li>
                 <li><strong>+15 pontos</strong> se o histórico menciona a adquirente.</li>
             </ul>
             <p>Entram recebíveis aprovados, com saldo e sem revisão pendente. Se a sigla da Rede for reconhecida, a busca fica restrita à bandeira. Ajuste as siglas em <strong>Configurações → Bandeiras da Rede no extrato</strong>.</p>
-            <p><strong>Alta confiança</strong> exige 90 pontos ou mais, combinação única e busca completa. Múltiplas combinações ou recebíveis sugeridos para outro depósito deixam a sugestão <strong>ambígua</strong>. Com busca limitada, uma sugestão sem ambiguidade fica como possível correspondência.</p>
+            <p><strong>Alta confiança</strong> exige 90 pontos ou mais, maior pontuação única e busca completa. A sugestão fica <strong>ambígua</strong> apenas quando há empate na maior pontuação do depósito ou na disputa pelo mesmo recebível entre depósitos. Com busca limitada, uma sugestão sem ambiguidade fica como possível correspondência.</p>
         </> : <>
             <h3>Conciliação bancária · até 100 pontos</h3>
             <ul>
@@ -22,13 +24,6 @@ export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boole
             <p><strong>Alta confiança</strong> exige 85 pontos ou mais e um único candidato. Vários candidatos ou uma busca limitada deixam a sugestão <strong>ambígua</strong>.</p>
         </>}
         <p>{toleranceDays !== undefined && <>Tolerância atual de <strong>{toleranceDays} {toleranceDays === 1 ? "dia" : "dias"}</strong>. </>}Confira os dados em <strong>Revisar sugestão</strong> antes de vincular.</p>
-    </>;
-}
-
-export function CardFeesHelp() {
-    return <>
-        <p>Ao conciliar todo o recebível, as taxas comprovadas no relatório vão para o plano de despesas de <strong>Configurações</strong>. A despesa fica quitada pelo desconto no repasse.</p>
-        <p>Marque esta caixa para lançar taxas manualmente, por exemplo, de recebíveis conciliados antes da automação.</p>
     </>;
 }
 

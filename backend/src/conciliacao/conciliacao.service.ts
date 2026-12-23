@@ -6,8 +6,8 @@ import { createLaunches } from '../lancamentos/lancamentos.service';
 import { createSettlement, SettlementError } from '../lancamentos/settlement.service';
 import { hash, importarOfx, importarCsvBanco, importarCartoes, redeColunas, normalizar } from './importadores';
 import type { ContaBancaria, MovimentoImportado, CartaoImportado } from './importadores';
-import { settingsSchema, type ImportInput, type ListInput, type allocationSchema, type quickSchema, type transferSchema, type feeSchema, type localSchema, type acquirerSchema, type cardReviewSchema } from './conciliacao.schemas';
-import { ordenarMovimentos, sugerir, sugerirCartoes, type Candidato, type RecebivelCandidato } from './correspondencias';
+import { bandeirasRedePadrao, settingsSchema, type BandeirasRede, type ImportInput, type ListInput, type automaticLinkSchema, type allocationSchema, type quickSchema, type transferSchema, type feeSchema, type localSchema, type acquirerSchema, type cardReviewSchema } from './conciliacao.schemas';
+import { codigosModalidadeRede, ordenarMovimentos, sugerir, sugerirCartoes, type Candidato, type RecebivelCandidato } from './correspondencias';
 import type { z } from 'zod';
 
 const error = (message: string, status = 409): never => { throw new SettlementError(message, status); };
@@ -121,23 +121,50 @@ const financialSql = `SELECT s.id,s.empresa_id,s.lancamento_id,s.origem,s.tipo,s
          SELECT valor,desconto,acrescimo FROM movimentacoes WHERE empresa_id=l.empresa_id AND lancamento_id=l.id
          UNION ALL SELECT valor,desconto,acrescimo FROM recebimentos WHERE empresa_id=l.empresa_id AND lancamento_id=l.id) x) s ON true
        WHERE l.empresa_id=$1 AND l.status IN ('pendente','parcial')`;
-export async function listar(empresa: string, q: ListInput) {
+const extratoRedePadrao = String.raw`\mRECEBIMENTO[[:space:]]+REDE\M`;
+const extratoRedeFiltrosSql = String.raw`
+    ($6::text[] IS NULL OR COALESCE(substring(upper(descricao) from '${extratoRedePadrao}[[:space:]-]+([A-Z0-9]+)')=ANY($6),false))
+    AND ($7::text IS NULL OR descricao ~* $7)
+    AND ($8::text IS NULL OR COALESCE(regexp_replace(COALESCE(
+        substring(upper(descricao) from '\mESTAB(?:ELECIMENTO)?[. :#-]*([0-9]+)\M'),
+        substring(upper(descricao) from '\m(?:AT|DB|CD)[ -]*([0-9]+)\M')
+    ),'^0+(?=[0-9])','')=$8,false))`;
+
+function parametrosExtratoRede(q: ListInput, bandeiras: BandeirasRede) {
+    const bandeira = normalizar(q.bandeira ?? '').replace(/[^a-z0-9]/g,'').toUpperCase();
+    const siglas = !q.bandeira ? null : bandeirasRedePadrao.mastercard.includes(bandeira) ? bandeiras.mastercard
+        : bandeirasRedePadrao.visa.includes(bandeira) ? bandeiras.visa : [bandeira];
+    const modalidade = normalizar(q.modalidade ?? '').split(/[^a-z]+/,1)[0];
+    const codigo = !q.modalidade ? null : modalidade === 'credito' || modalidade === 'debito'
+        ? String.raw`\m${codigosModalidadeRede[modalidade]}\M` : '(?!)';
+    return [siglas,codigo,q.estabelecimento?.replace(/^0+(?=\d)/,'')??null];
+}
+
+export async function listar(empresa: string, q: ListInput, transaction?: PoolClient) {
     const banks = q.bancos === undefined ? null : q.bancos === '' ? [] : q.bancos.split(',');
     if (banks?.some(b=>! /^[0-9a-f-]{36}$/i.test(b))) error('Filtro de bancos inválido',400);
-    const client = await pool.connect();
+    const client = transaction ?? await pool.connect();
     try {
         const config = await configurar(client,empresa), offset = (q.pagina-1)*50;
         const params = [empresa,q.de ?? null,q.ate ?? null,banks,q.busca,q.status];
+        const cartoes = q.modo === 'cartoes';
+        const correspondeAoFiltro = cartoes ? extratoRedeFiltrosSql : 'true';
+        const paramsExtrato = [...params.slice(0,5),...(cartoes ? parametrosExtratoRede(q,config.bandeiras_rede) : [])];
+        const statusParam = '$'+(paramsExtrato.length+1);
         const filter = `($2::date IS NULL OR data::date >= $2::date) AND ($3::date IS NULL OR data::date < $3::date+1) AND ($4::uuid[] IS NULL OR banco_id=ANY($4::uuid[]))
             AND ($5='' OR descricao ILIKE '%'||$5||'%' OR valor_centavos::text=$5 OR (abs(valor_centavos)::numeric/100)::text=replace($5,',','.')
                 ${q.modo === 'cartoes' ? `OR EXISTS(SELECT 1 FROM conciliacao_adquirentes a WHERE a.empresa_id=$1 AND base.banco_id=ANY(a.bancos_destino) AND a.nome ILIKE '%'||$5||'%')` : ''})`;
         const bankSql = `WITH base AS(SELECT m.*,abs(valor_centavos)-COALESCE((SELECT SUM(valor_centavos) FROM conciliacao_vinculos v WHERE v.empresa_id=m.empresa_id AND v.movimento_id=m.id AND v.desfeito_em IS NULL),0) disponivel
-            FROM conciliacao_movimentos m WHERE m.empresa_id=$1 ${q.modo === 'cartoes' ? 'AND m.valor_centavos>0' : ''}), filtered AS(SELECT * FROM base WHERE ${filter})`;
+            FROM conciliacao_movimentos m WHERE m.empresa_id=$1 ${cartoes ? `AND m.valor_centavos>0 AND m.descricao ~* '${extratoRedePadrao}'` : ''}), filtered AS(SELECT * FROM base WHERE ${filter})`;
         const stats = (await client.query(`${bankSql} SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE disponivel=0)::int conciliados,
             COUNT(*) FILTER(WHERE disponivel>0 AND ignorado_motivo IS NULL)::int pendentes,COALESCE(SUM(disponivel) FILTER(WHERE disponivel>0 AND ignorado_motivo IS NULL),0)::text pendente_centavos,
-            COUNT(*) FILTER(WHERE revisao)::int revisao FROM filtered`,params.slice(0,5))).rows[0];
-        const movimentos = (await client.query(`${bankSql} SELECT id,empresa_id,banco_id,data,valor_centavos,descricao,revisao,ignorado_motivo,disponivel FROM filtered
-            WHERE ($6='todos' OR ($6='pendentes' AND disponivel>0 AND ignorado_motivo IS NULL) OR ($6='conciliados' AND disponivel=0)) ORDER BY data,id`,params)).rows;
+            COUNT(*) FILTER(WHERE revisao)::int revisao FROM filtered WHERE ${correspondeAoFiltro}`,paramsExtrato)).rows[0];
+        const movimentos = (await client.query(`${bankSql} SELECT id,empresa_id,banco_id,data,valor_centavos,descricao,revisao,ignorado_motivo,disponivel,
+            (${correspondeAoFiltro}) visivel FROM filtered
+            WHERE (${statusParam}='todos' OR (${statusParam}='pendentes' AND disponivel>0 AND ignorado_motivo IS NULL) OR (${statusParam}='conciliados' AND disponivel=0))
+            ORDER BY data,id`,[...paramsExtrato,q.status])).rows;
+        // Os demais depósitos da Rede ainda concorrem na classificação das sugestões.
+        const movimentosVisiveis = movimentos.filter(m=>m.visivel);
         const periodoFinanceiro = q.modo === 'cartoes' ? null : (await client.query<{de: string | null; ate: string | null}>(`
             WITH periodo AS (
                 SELECT COALESCE($2::date,MIN(data::date)) inicio, COALESCE($3::date,MAX(data::date)) fim
@@ -163,29 +190,58 @@ export async function listar(empresa: string, q: ListInput) {
         const suggestions: Record<string, ReturnType<typeof sugerir>> = Object.fromEntries(movimentos.map(m => [m.id,sugerir({...m,valor_centavos:Number(m.disponivel)*(Number(m.valor_centavos)>0?1:-1),data:new Date(m.data).toISOString()},candidates.map(f=>({...f,valor_centavos:Number(f.disponivel)})) as Candidato[],config.dias_tolerancia).filter(s=>!rejected.some(r=>r.movimento_id===m.id&&r.alvo_id===s.id&&r.origem===s.origem)).map(s=>({...s,confianca:candidates.length>5000?'Ambígua':s.confianca}))]));
         const cardPool = q.modo === 'cartoes' && movimentos.length ? (await client.query(`SELECT c.id,c.empresa_id,c.adquirente_id,a.nome adquirente,a.bancos_destino,
             c.estabelecimento,c.data,c.prevista,c.bandeira,c.modalidade,c.revisao,c.status,
+            COALESCE(c.nao_discriminada_centavos,0) <> 0 AS taxa_nao_discriminada,
             NULLIF(NULLIF(btrim(c.dados->>(i.metadados->'mapeamento'->'colunas'->>'lote')),''),'-') lote,
             c.liquido_centavos-COALESCE(v.alocado,0) disponivel
             FROM conciliacao_cartoes c JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
             JOIN conciliacao_anexos i ON i.empresa_id=c.empresa_id AND i.id=c.anexo_id
             LEFT JOIN LATERAL(SELECT SUM(valor_centavos) alocado FROM conciliacao_vinculos WHERE empresa_id=c.empresa_id AND cartao_id=c.id AND desfeito_em IS NULL) v ON true
             WHERE c.empresa_id=$1 AND a.bancos_destino && $2::uuid[] AND c.status='aprovada' AND NOT c.revisao AND c.liquido_centavos>COALESCE(v.alocado,0)
-                AND COALESCE(c.prevista,c.data)::date BETWEEN $3::date-$5::int AND $4::date+$5::int
+                AND (c.prevista::date BETWEEN $3::date-$5::int AND $4::date+$5::int
+                    OR (c.prevista IS NULL AND c.data::date BETWEEN $3::date-$5::int-5 AND $4::date))
             ORDER BY c.data,c.id LIMIT 5001`,[empresa,[...new Set(movimentos.map(m=>m.banco_id))],movimentos[0].data,movimentos[movimentos.length-1].data,config.dias_tolerancia])).rows : [];
         const sugestoesCartoes = sugerirCartoes(movimentos.map(m=>({...m,data:new Date(m.data).toISOString(),valor_centavos:Number(m.valor_centavos),disponivel:Number(m.disponivel)})),
             cardPool.map((c):RecebivelCandidato=>({...c,data:new Date(c.data).toISOString(),prevista:c.prevista?new Date(c.prevista).toISOString():null,disponivel:Number(c.disponivel)})),config.dias_tolerancia,cardPool.length>5000,config.bandeiras_rede);
+        const lote = q.previa_cartoes && cartoes ? movimentosVisiveis.flatMap(m => {
+            const melhor = sugestoesCartoes[m.id]?.[0];
+            if (!melhor || melhor.pontos < 80 || melhor.busca_limitada || melhor.confianca === 'Ambígua' || melhor.confianca === 'Menor pontuação') return [];
+            if (melhor.cartoes.some(c => c.taxa_nao_discriminada || !cartaoAtendeFiltros(c,q))) return [];
+            return [{movimento_id: String(m.id), descricao: String(m.descricao), data: new Date(m.data).toISOString(), sugestao: melhor}];
+        }) : undefined;
+        // Filtra grupos inteiros sem recalcular a confiança com um conjunto menor de candidatos.
+        for (const id of Object.keys(sugestoesCartoes)) {
+            sugestoesCartoes[id] = sugestoesCartoes[id].filter(s => s.cartoes.every(c => cartaoAtendeFiltros(c,q)));
+        }
         // A prioridade considera todo o filtro antes do recorte de página; a data desempata dentro de cada grupo.
-        const pagina = ordenarMovimentos(movimentos,q.modo === 'cartoes' ? sugestoesCartoes : suggestions,q.modo === 'cartoes').slice(offset,offset+50);
+        const pagina = ordenarMovimentos(movimentosVisiveis,cartoes ? sugestoesCartoes : suggestions,cartoes).slice(offset,offset+50);
         const idsPagina = new Set(pagina.map(m=>m.id));
         // Os campos brutos ficam restritos aos cinquenta registros retornados, preservando o contrato da API.
         const dadosPagina = pagina.length ? (await client.query(`${bankSql} SELECT * FROM filtered WHERE id=ANY($6::uuid[]) ORDER BY array_position($6::uuid[],id)`,[...params.slice(0,5),pagina.map(m=>m.id)])).rows : [];
         const registrosSugeridos = new Map(candidates.map(c=>[c.origem+':'+c.id,c]));
-        return {movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
+        const filtrosCartoes = q.modo === 'cartoes' && !q.previa_cartoes ? (await client.query(`SELECT
+            array_remove(array_agg(DISTINCT NULLIF(btrim(modalidade),'') ORDER BY NULLIF(btrim(modalidade),'')),NULL) modalidade,
+            array_remove(array_agg(DISTINCT NULLIF(btrim(bandeira),'') ORDER BY NULLIF(btrim(bandeira),'')),NULL) bandeira,
+            array_remove(array_agg(DISTINCT NULLIF(btrim(estabelecimento),'') ORDER BY NULLIF(btrim(estabelecimento),'')),NULL) estabelecimento
+            FROM conciliacao_cartoes WHERE empresa_id=$1`,[empresa])).rows[0] : undefined;
+        return {lote, movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,filtros_cartoes:filtrosCartoes,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
             .map(([id,items])=>[id,items.map((s,index)=>({...s,...(index<3?{registro:registrosSugeridos.get(s.origem+':'+s.id)}:{})}))])),
             sugestoes_cartoes:Object.fromEntries(Object.entries(sugestoesCartoes).filter(([id])=>idsPagina.has(id))),indicadores:stats,pagina:q.pagina,limite:50};
-    } finally {client.release();}
+    } finally {if (!transaction) client.release();}
 }
-export async function vincular(empresa: string, usuario: string, alocacoes: z.infer<typeof allocationSchema>[]) {
+export async function vincular(empresa: string, usuario: string, input: z.infer<typeof allocationSchema>[] | z.infer<typeof automaticLinkSchema>) {
     return transacao(empresa,async client=>{
+        let alocacoes: z.infer<typeof allocationSchema>[];
+        if (Array.isArray(input)) {
+            alocacoes = input;
+        } else {
+            const {lote} = await listar(empresa,{...input.filtros,previa_cartoes:'1'},client);
+            if (!lote || hash(JSON.stringify(lote)) !== input.previa) return error('As sugestões mudaram. Reabra o lote para conferir os vínculos.');
+            alocacoes = lote.filter(item => item.sugestao.pontos >= input.minimo)
+                .flatMap(item => item.sugestao.cartoes.map(c => ({
+                    movimento_id: item.movimento_id, cartao_id: c.id, valor_centavos: c.disponivel,
+                })));
+            if (!alocacoes.length) return error('Nenhum vínculo elegível.');
+        }
         const cartoes = new Set<string>();
         for(const a of alocacoes) {
             const link=await inserirVinculo(client,empresa,usuario,a);
@@ -375,6 +431,26 @@ async function registrarTaxas(client:PoolClient,empresa:string,usuario:string,in
     }
     await auditar(client,empresa,usuario,'contabilizar_taxas',{...input,grupos:groups.size});return {contas_criadas:groups.size};
 }
+function cartaoAtendeFiltros(card: RecebivelCandidato, q: ListInput) {
+    return (!q.modalidade || card.modalidade?.trim() === q.modalidade)
+        && (!q.bandeira || card.bandeira?.trim() === q.bandeira)
+        && (!q.estabelecimento || card.estabelecimento.trim() === q.estabelecimento);
+}
+
+const filtrosCartoesSql = `c.empresa_id=$1 AND ($2::date IS NULL OR c.data>=$2::date) AND ($3::date IS NULL OR c.data<$3::date+1)
+    AND ($4='' OR a.nome ILIKE '%'||$4||'%' OR c.estabelecimento ILIKE '%'||$4||'%' OR c.dados::text ILIKE '%'||$4||'%' OR (c.liquido_centavos::numeric/100)::text=replace($4,',','.'))
+    AND ($5::uuid[] IS NULL OR a.bancos_destino && $5::uuid[])
+    AND ($6='todos' OR ($6='pendentes' AND (c.status<>'aprovada' OR c.liquido_centavos IS NULL OR COALESCE(v.alocado,0)<c.liquido_centavos))
+        OR ($6='conciliados' AND c.status='aprovada' AND NOT c.revisao AND COALESCE(v.alocado,0)>=c.liquido_centavos))
+    AND ($7::text IS NULL OR btrim(c.modalidade)=$7)
+    AND ($8::text IS NULL OR btrim(c.bandeira)=$8)
+    AND ($9::text IS NULL OR btrim(c.estabelecimento)=$9)`;
+
+function parametrosCartoes(empresa: string, q: ListInput) {
+    return [empresa,q.de??null,q.ate??null,q.busca,q.bancos===undefined?null:q.bancos?q.bancos.split(','):[],q.status,
+        q.modalidade??null,q.bandeira??null,q.estabelecimento??null];
+}
+
 export async function listarCartoes(empresa:string,q:ListInput) {
     const client=await pool.connect();try{
         const config=await configurar(client,empresa);
@@ -382,12 +458,8 @@ export async function listarCartoes(empresa:string,q:ListInput) {
             FROM conciliacao_cartoes c JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
             LEFT JOIN LATERAL(SELECT SUM(valor_centavos) alocado FROM conciliacao_vinculos WHERE empresa_id=c.empresa_id AND cartao_id=c.id AND desfeito_em IS NULL) v ON true
             LEFT JOIN LATERAL(SELECT SUM(valor_centavos) valor FROM conciliacao_taxas WHERE empresa_id=c.empresa_id AND cartao_id=c.id) t ON true
-            WHERE c.empresa_id=$1 AND ($2::date IS NULL OR c.data>=$2::date) AND ($3::date IS NULL OR c.data<$3::date+1)
-            AND ($4='' OR a.nome ILIKE '%'||$4||'%' OR c.estabelecimento ILIKE '%'||$4||'%' OR c.dados::text ILIKE '%'||$4||'%' OR (c.liquido_centavos::numeric/100)::text=replace($4,',','.'))
-            AND ($5::uuid[] IS NULL OR a.bancos_destino && $5::uuid[])
-            AND ($7='todos' OR ($7='pendentes' AND (c.status<>'aprovada' OR c.liquido_centavos IS NULL OR COALESCE(v.alocado,0)<c.liquido_centavos))
-                OR ($7='conciliados' AND c.status='aprovada' AND NOT c.revisao AND COALESCE(v.alocado,0)>=c.liquido_centavos))
-            ORDER BY c.data,c.id LIMIT 50 OFFSET $6`,[empresa,q.de??null,q.ate??null,q.busca,q.bancos===undefined?null:q.bancos?q.bancos.split(','):[],(q.pagina-1)*50,q.status])).rows;
+            WHERE ${filtrosCartoesSql}
+            ORDER BY c.data,c.id LIMIT 50 OFFSET $10`,[...parametrosCartoes(empresa,q),(q.pagina-1)*50])).rows;
         return rows.map(c=>{
             const date=new Date(c.data).toISOString().slice(0,10);
             const contracts=config.contratos.filter(t=>t.adquirente_id===c.adquirente_id && (!t.estabelecimento||t.estabelecimento===c.estabelecimento) && normalizar(t.bandeira)===normalizar(c.bandeira??'') && normalizar(t.modalidade)===normalizar(c.modalidade??'') && (c.parcelas??1)>=t.parcelas_min && (c.parcelas??1)<=t.parcelas_max && date>=t.inicio && date<=t.fim);
@@ -410,11 +482,7 @@ export async function resumoCartoes(empresa:string,q:ListInput) {
         FROM conciliacao_cartoes c JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
         LEFT JOIN LATERAL(SELECT SUM(valor_centavos) total FROM conciliacao_taxas WHERE empresa_id=c.empresa_id AND cartao_id=c.id) t ON true
         LEFT JOIN LATERAL(SELECT SUM(valor_centavos) alocado FROM conciliacao_vinculos WHERE empresa_id=c.empresa_id AND cartao_id=c.id AND desfeito_em IS NULL) v ON true
-        WHERE c.empresa_id=$1 AND ($2::date IS NULL OR c.data>=$2::date) AND ($3::date IS NULL OR c.data<$3::date+1)
-          AND ($4='' OR a.nome ILIKE '%'||$4||'%' OR c.estabelecimento ILIKE '%'||$4||'%' OR c.dados::text ILIKE '%'||$4||'%' OR (c.liquido_centavos::numeric/100)::text=replace($4,',','.'))
-          AND ($5::uuid[] IS NULL OR a.bancos_destino && $5::uuid[])
-          AND ($6='todos' OR ($6='pendentes' AND (c.status<>'aprovada' OR c.liquido_centavos IS NULL OR COALESCE(v.alocado,0)<c.liquido_centavos))
-              OR ($6='conciliados' AND c.status='aprovada' AND NOT c.revisao AND COALESCE(v.alocado,0)>=c.liquido_centavos))`,[empresa,q.de??null,q.ate??null,q.busca,q.bancos===undefined?null:q.bancos?q.bancos.split(','):[],q.status])).rows[0];
+        WHERE ${filtrosCartoesSql}`,parametrosCartoes(empresa,q))).rows[0];
 }
 export async function historico(empresa:string,pagina:number,q?:ListInput) {
     return (await pool.query(`SELECT v.*,m.descricao,m.valor_centavos movimento_centavos FROM conciliacao_vinculos v JOIN conciliacao_movimentos m ON m.empresa_id=v.empresa_id AND m.id=v.movimento_id

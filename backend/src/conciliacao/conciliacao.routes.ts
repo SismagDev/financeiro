@@ -1,3 +1,4 @@
+import { hash } from './importadores';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { attachCurrentUser, requireRole } from '../middlewares/auth';
@@ -28,7 +29,10 @@ router.get('/origens',action(async(req,res)=>res.json(await service.origensDispo
 router.get('/transferencias',action(async(req,res)=>res.json(await service.listarTransferencias(req.empresaId!))));
 router.post('/origens',write,action(async(req,res)=>{const p=z.object({recebimento_id:uuid,local_id:uuid}).strict().parse(req.body);res.json(await service.classificarOrigem(req.empresaId!,req.currentUser!.id,p.recebimento_id,p.local_id));}));
 router.post('/transferencias/:id/entrada',write,action(async(req,res)=>res.json(await service.confirmarEntrada(req.empresaId!,req.currentUser!.id,uuid.parse(req.params.id),z.object({data:z.string().date()}).strict().parse(req.body).data))));
-router.get('/',action(async(req,res)=>res.json(await service.listar(req.empresaId!,schema.listSchema.parse(req.query)))));
+router.get('/',action(async(req,res)=>{
+    const result = await service.listar(req.empresaId!,schema.listSchema.parse(req.query));
+    res.json(result.lote ? {lote:result.lote, previa:hash(JSON.stringify(result.lote))} : result);
+}));
 router.get('/cartoes',action(async(req,res)=>res.json(await service.listarCartoes(req.empresaId!,schema.listSchema.parse(req.query)))));
 router.get('/cartoes/resumo',action(async(req,res)=>res.json(await service.resumoCartoes(req.empresaId!,schema.listSchema.parse(req.query)))));
 router.get('/historico',action(async(req,res)=>{const q=schema.listSchema.parse(req.query);res.json(await service.historico(req.empresaId!,q.pagina,q));}));
@@ -40,7 +44,10 @@ router.get('/anexos/:id',action(async(req,res)=>{
     res.setHeader('Content-Disposition',`attachment; filename*=UTF-8''${encodeURIComponent(r.nome)}`);res.send(r.conteudo);
 }));
 router.post('/importar',write,action(async(req,res)=>res.json(await service.importar(req.empresaId!,req.currentUser!.id,schema.importSchema.parse(req.body)))));
-router.post('/vinculos',write,action(async(req,res)=>res.status(201).json(await service.vincular(req.empresaId!,req.currentUser!.id,schema.linkSchema.parse(req.body).alocacoes))));
+router.post('/vinculos',write,action(async(req,res)=>{
+    const input = schema.linkSchema.parse(req.body);
+    res.status(201).json(await service.vincular(req.empresaId!,req.currentUser!.id,'alocacoes' in input ? input.alocacoes : input));
+}));
 router.post('/sugestoes/rejeitar',write,action(async(req,res)=>{const p=z.object({movimento_id:uuid,alvo_id:uuid,origem:z.enum(['movimentacoes','recebimentos','lancamentos'])}).strict().parse(req.body);res.json(await service.rejeitarSugestao(req.empresaId!,req.currentUser!.id,p.movimento_id,p.alvo_id,p.origem));}));
 router.post('/lancar',write,action(async(req,res)=>res.status(201).json(await service.lancar(req.empresaId!,req.currentUser!.id,schema.quickSchema.parse(req.body)))));
 router.post('/vinculos/:id/desfazer',write,action(async(req,res)=>res.json(await service.desfazer(req.empresaId!,req.currentUser!.id,uuid.parse(req.params.id),schema.reverseSchema.parse(req.body).motivo))));

@@ -8,7 +8,9 @@ async function run(){
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),companies=[randomUUID(),randomUUID()],banks=[randomUUID(),randomUUID()],movement=randomUUID(),settlement=randomUUID(),nextMovement=randomUUID(),nextSettlement=randomUUID();
   const cardMovement=randomUUID(),cardIds=[randomUUID(),randomUUID()];
   const attachmentAuthor=randomUUID(),missingAuthor=randomUUID();
-  const cardCandidates=cardIds.map((id,i)=>({id,adquirente:'Rede',estabelecimento:'loja-rede',data:'2026-10-10',prevista:'2026-10-12',bandeira:'Visa',modalidade:'Débito',lote:'1234',disponivel:i?3900:5800}));
+  const cardCandidates=cardIds.map((id,i)=>({id,adquirente:'Rede',estabelecimento:'loja-rede',data:'2026-10-10',prevista:'2026-10-12',bandeira:'Visa',modalidade:'débito',lote:'1234',disponivel:i?3900:5800}));
+  const otherCard={...cardCandidates[0],id:'outro-recebivel',data:'2026-10-01',estabelecimento:'outro-estabelecimento',modalidade:'crédito',bandeira:'Mastercard'};
+  const cardFilters={modalidade:['crédito','débito'],bandeira:['Mastercard','Visa'],estabelecimento:['loja-rede','outro-estabelecimento']};
   const linked=new Set<string>();let cardLinked=false,failCardLink=true;const writes:{path:string;company:string|undefined;body:unknown}[]=[],errors:string[]=[];
   const config={dias_tolerancia:3,tolerancia_centavos:1,confirmar_lote:false,mapeamentos:{},contratos:[],data_inicio_conciliacao:'2017-01-01'};
   page.on('pageerror',e=>errors.push(e.message));
@@ -27,14 +29,20 @@ async function run(){
     const company=r.headers()['x-empresa-id'];assert.ok(companies.includes(company));
     if(p==='/conciliacao/vinculos'&&r.method()==='POST'&&r.postDataJSON().alocacoes.some((a:{cartao_id?:string})=>a.cartao_id)&&failCardLink){failCardLink=false;return route.fulfill({status:409,json:{message:'Saldo alterado. Confira antes de tentar novamente.'}});}
     if(r.method()!=='GET'){const body=r.postDataJSON();writes.push({path:p,company,body});if(p==='/conciliacao/vinculos'){if(body.alocacoes.some((a:{cartao_id?:string})=>a.cartao_id))cardLinked=true;else body.alocacoes.forEach((a:{movimento_id:string})=>linked.add(a.movimento_id));}return route.fulfill({json:{quantidade:1}});}
-    if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[cardCandidates[0],{...cardCandidates[0],id:'outro-recebivel',data:'2026-10-01',estabelecimento:'outro-estabelecimento'}].reverse().map((c,i)=>({...c,status:'aprovada',bruto_centavos:i?'4000':'6000',liquido_centavos:String(c.disponivel),mdr_centavos:i?'100':'200',antecipacao_centavos:null,taxas_centavos:i?'100':'200',taxas_contabilizadas:'0',alocado:'0',revisao:false,alertas:[],situacao:'Aguardando depósito',conferencia_contratual:'Não verificada',dados:{ID:c.id}}))});
+    if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[otherCard,cardCandidates[0]].filter(c=>
+     (['modalidade','bandeira','estabelecimento'] as const).every(field=>!u.searchParams.has(field)||u.searchParams.get(field)===c[field])
+    ).map((c,i)=>({...c,status:'aprovada',bruto_centavos:i?'4000':'6000',liquido_centavos:String(c.disponivel),mdr_centavos:i?'100':'200',antecipacao_centavos:null,taxas_centavos:i?'100':'200',taxas_contabilizadas:'0',alocado:'0',revisao:false,alertas:[],situacao:'Aguardando depósito',conferencia_contratual:'Não verificada',dados:{ID:c.id}}))});
     if(p==='/conciliacao/cartoes/resumo')return route.fulfill({json:{liquido:'9700',observado_conciliado:cardLinked?'9700':'0',aguardando_deposito:cardLinked?0:2,taxas:'300',taxas_contabilizadas:'0',divergencias:0}});
     if(p==='/conciliacao/anexos')return route.fulfill({json:[
      {id:'extrato',nome:'extrato.ofx',categoria:'banco',created_at:'2026-10-10',usuario_id:attachmentAuthor,usuario_nome:'Operadora de teste',registros:1,novos:1,existentes:0,banco:'Itaú',metadados:{}},
      {id:'legado',nome:'legado.ofx',categoria:'banco',created_at:'2026-10-01',usuario_id:missingAuthor,usuario_nome:null,registros:1,novos:1,existentes:0,banco:'Itaú',metadados:{}},
     ]});
     if(p==='/conciliacao/dados')return route.fulfill({json:{bancos:banks.map((id,i)=>({id,descricao:'Itaú',agencia:i?'1234':'4840',conta:i?'567890':'273082'})),formas:[],planos:[],locais:[],adquirentes:[{id:'rede',nome:'Rede',bancos_destino:[banks[0]],estabelecimentos:['loja-rede']}],config,ultima_operacao:null}});
-    if(p==='/conciliacao/'&&u.searchParams.get('modo')==='cartoes')return route.fulfill({json:{movimentos:cardLinked||company===companies[1]?[]:[{id:cardMovement,empresa_id:companies[0],banco_id:banks[0],descricao:'Crédito recebido',data:'2026-10-12',valor_centavos:'9700',disponivel:'9700',revisao:false,bruto:{FITID:'repasse'},ignorado_motivo:null}],financeiros:[],sugestoes:{},sugestoes_cartoes:{[cardMovement]:[{id:cardIds.join(','),cartoes:cardCandidates,valor_centavos:9700,pontos:80,confianca:'Possível correspondência',motivos:['Mesmo banco e líquido agrupado','Histórico não identifica a adquirente'],busca_limitada:false}]},indicadores:{total:1,conciliados:cardLinked?1:0,pendentes:cardLinked?0:1,pendente_centavos:cardLinked?'0':'9700',revisao:0}}});
+    if(p==='/conciliacao/'&&u.searchParams.has('previa_cartoes'))return route.fulfill({json:{previa:'a'.repeat(64),lote:[
+     {movimento_id:cardMovement,descricao:'Crédito recebido',data:'2026-10-13',sugestao:{cartoes:cardCandidates,valor_centavos:9700,pontos:90}},
+     {movimento_id:nextMovement,descricao:'Outro crédito',data:'2026-10-13',sugestao:{cartoes:cardCandidates,valor_centavos:9700,pontos:80}}
+    ]}});
+    if(p==='/conciliacao/'&&u.searchParams.get('modo')==='cartoes')return route.fulfill({json:{filtros_cartoes:cardFilters,movimentos:cardLinked||company===companies[1]?[]:[{id:cardMovement,empresa_id:companies[0],banco_id:banks[0],descricao:'Crédito recebido',data:'2026-10-12',valor_centavos:'9700',disponivel:'9700',revisao:false,bruto:{FITID:'repasse'},ignorado_motivo:null}],financeiros:[],sugestoes:{},sugestoes_cartoes:{[cardMovement]:[{id:cardIds.join(','),cartoes:cardCandidates,valor_centavos:9700,pontos:80,confianca:'Possível correspondência',motivos:['Mesmo banco e líquido agrupado','Histórico não identifica a adquirente'],busca_limitada:false}]},indicadores:{total:1,conciliados:cardLinked?1:0,pendentes:cardLinked?0:1,pendente_centavos:cardLinked?'0':'9700',revisao:0}}});
     if(p==='/conciliacao/'){
      const rows=[{id:movement,record:settlement,descricao:'Gasolina',paid:'Gasolina paga'},{id:nextMovement,record:nextSettlement,descricao:'Material',paid:'Material pago'}].filter(m=>!linked.has(m.id)&&company!==companies[1]);
      return route.fulfill({json:{movimentos:rows.map(m=>({id:m.id,banco_id:banks[0],descricao:m.descricao,data:'2026-10-10',valor_centavos:'-5000',disponivel:'5000',revisao:false,bruto:{},ignorado_motivo:null})),financeiros:[],sugestoes:Object.fromEntries(rows.map(m=>[m.id,[{id:m.record,origem:'movimentacoes',pontos:100,confianca:'Alta confiança',motivos:['Mesmo banco e valor'],registro:{id:m.record,origem:'movimentacoes',descricao:m.paid,data:'2026-10-10',vencimento:'2026-10-10',tipo:'pagar',valor_centavos:'5000',disponivel:'5000',banco_id:banks[0],forma_pagamento:'Pix'}}]])),indicadores:{total:2,conciliados:linked.size,pendentes:rows.length,pendente_centavos:String(rows.length*5000),revisao:0}}});
@@ -50,6 +58,11 @@ async function run(){
   assert.equal(writes.length,0);assert.equal(await page.getByRole('option',{name:'Todas as empresas'}).count(),0);
   await page.getByLabel('Empresa da conciliação').selectOption(companies[0]);
   await page.getByRole('heading',{name:'Movimentações do extrato'}).waitFor();
+  const filters=page.getByRole('group',{name:'Filtros da conciliação'});
+  const filtersBelowMovement=()=>filters.evaluate(element=>element.previousElementSibling?.textContent?.includes('Selecione um movimento do extrato.'));
+  assert.ok(await filtersBelowMovement());
+  assert.equal(await filters.getByLabel('Buscar descrição ou valor').count(),1);
+  assert.equal(await filters.getByLabel('Situação').count(),1);
   await page.getByText('Alterar período dos registros',{exact:true}).click();
   await page.getByLabel('Registros de',{exact:true}).fill('2018-01-01');
   const financialRequest=page.waitForRequest(r=>new URL(r.url()).searchParams.get('financeiro_periodo')==='personalizado');
@@ -134,8 +147,22 @@ async function run(){
   await review.getByRole('button',{name:'Pular',exact:true}).click();
   await review.waitFor({state:'hidden'});
   await page.getByRole('tab',{name:'Conciliação de cartões',exact:true}).click();
-  await page.getByLabel('Buscar adquirente, descrição ou valor').fill('Rede');
   await page.getByRole('heading',{name:'Recebíveis das adquirentes'}).waitFor();
+  assert.ok(await filtersBelowMovement());
+  assert.equal(await filters.getByLabel(/Buscar|Situação/).count(),0);
+  assert.deepEqual(await filters.getByLabel('Modalidade',{exact:true}).locator('option').allTextContents(),['Todas','Crédito','Débito']);
+  for(const [label,value] of [['Modalidade','débito'],['Bandeira','Visa'],['Estabelecimento','loja-rede']]){
+   await filters.getByLabel(label,{exact:true}).selectOption(value);
+  }
+  await page.getByText('Rede · loja-rede',{exact:true}).first().waitFor();
+  assert.equal(await page.getByText('Rede · outro-estabelecimento',{exact:true}).count(),0);
+  await filters.getByLabel('Estabelecimento',{exact:true}).selectOption('outro-estabelecimento');
+  await page.getByRole('heading',{name:'Recebíveis das adquirentes'}).waitFor();
+  await page.getByText('Nenhum registro neste período e filtro.',{exact:true}).waitFor();
+  await filters.getByLabel('Estabelecimento',{exact:true}).selectOption('');
+  await filters.getByLabel('Bandeira',{exact:true}).selectOption('');
+  await filters.getByLabel('Modalidade',{exact:true}).selectOption('');
+  await page.getByText('Rede · outro-estabelecimento',{exact:true}).first().waitFor();
   const cardHelp=page.getByRole('button',{name:'Ajuda: Recebíveis das adquirentes',exact:true});
   await cardHelp.click();
   await page.getByRole('button',{name:'Abrir configurações da conciliação',exact:true}).click();
@@ -156,19 +183,29 @@ async function run(){
   await settings.getByRole('heading',{name:'Contabilização automática de taxas',exact:true}).waitFor();
   await settings.getByRole('button',{name:'Fechar',exact:true}).click();
   await cardHelp.click();
-  await checkScoreHelp('Conciliação de cartões · até 95 pontos');
+  await checkScoreHelp('Conciliação de cartões · até 115 pontos');
   await page.setViewportSize({width:390,height:844});
-  await checkScoreHelp('Conciliação de cartões · até 95 pontos');
+  await checkScoreHelp('Conciliação de cartões · até 115 pontos');
   await page.setViewportSize({width:1440,height:1000});
   await page.getByText('Rede · loja-rede',{exact:true}).first().waitFor();
-  const feeCheckbox=page.getByRole('checkbox',{name:'Contabilizar taxas '+cardIds[0],exact:true});
-  const feeRow=page.locator('article').filter({has:feeCheckbox});
-  const feesHelp=feeRow.getByRole('button',{name:'Ajuda: Selecionar taxas para contabilizar',exact:true});
-  await feesHelp.click();
-  await feeRow.getByText('Ao conciliar todo o recebível, as taxas comprovadas no relatório',{exact:false}).waitFor();
-  assert.equal(await feeCheckbox.isChecked(),false,'abrir a ajuda não seleciona taxas');
-  await feesHelp.click();
-  assert.equal(writes.length,1,'digitar filtro e gerar sugestões não grava conciliações');
+  await page.getByRole('button',{name:'Vincular todos'}).click();
+  const batch=page.getByRole('dialog',{name:'Vincular todos'});
+  const minimum=batch.getByLabel('Mínimo de pontos para aprovar');
+  assert.equal(await minimum.inputValue(),'90');
+  await batch.getByText('1 crédito será vinculado').waitFor();
+  await batch.getByText(/2 vendas/).waitFor();
+  for(const value of ['79','91']){
+   await minimum.fill(value);
+   assert.ok(await batch.getByRole('button',{name:'Confirmar vínculos'}).isDisabled());
+  }
+  await minimum.fill('80');
+  await batch.getByText('2 créditos serão vinculados').waitFor();
+  assert.ok(await batch.getByRole('button',{name:'Confirmar vínculos'}).isEnabled());
+  await batch.getByRole('button',{name:'Cancelar'}).click();
+  assert.equal(await page.getByText('Selecionar taxas para contabilizar',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Dados originais',{exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Contabilizar taxas selecionadas'}).count(),0);
+  assert.equal(writes.length,1,'alterar filtros e gerar sugestões não grava conciliações');
   await page.getByRole('button',{name:'Revisar sugestão de cartões',exact:true}).click();
   assert.equal(await page.getByRole('dialog').count(),0,'cartões também revisam na lista');
   await page.getByRole('button',{name:'Revisar sugestões',exact:true}).click();

@@ -257,6 +257,7 @@ input::placeholder, textarea::placeholder, .auth-card input::placeholder,
     padding: 15px clamp(14px, 1.6vw, 28px); min-height: 112px; box-shadow: none;
     border: 0; border-radius: 0; border-left: 1px solid var(--line);
 }
+.summary-grid button.summary-card { cursor: pointer; text-align: left; }
 .summary-grid .summary-main { background: var(--deep); border: 0; color: #fff; }
 .summary-card .summary-icon { width: auto; height: auto; color: var(--muted); background: transparent; }
 .summary-card .icon-green { color: var(--income); }

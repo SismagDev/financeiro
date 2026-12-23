@@ -1231,9 +1231,9 @@ function App({ logout }: { logout: () => void }) {
                                 formatValue={displayValue}
                                 navigationIcons={Object.fromEntries(nav.map(({ key, icon }) => [key, icon]))}
                                 onNavigate={navigate}
-                                onCreate={(key) => {
+                                onCreate={(key, tipo) => {
                                     navigate(key);
-                                    setModal("create");
+                                    setModal("create", tipo);
                                 }}
                             />
                         ) : page === "conciliacao" ? (

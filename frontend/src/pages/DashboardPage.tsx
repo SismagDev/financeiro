@@ -20,7 +20,7 @@ type Props = {
     formatValue: (key: string, value: Row[string]) => string;
     navigationIcons: Record<string, string>;
     onNavigate: (page: string) => void;
-    onCreate: (page: string) => void;
+    onCreate: (page: string, tipo?: "receber" | "pagar") => void;
 };
 
 function currency(value: number) {
@@ -103,60 +103,60 @@ export function DashboardPage({
                         <span>Em aberto</span>
                     </div>
                 </article>
-                <article className="summary-card">
-                    <div className="summary-top">
+                <button type="button" className="summary-card" onClick={() => onCreate("lancamentos", "receber")}>
+                    <span className="summary-top">
                         <span>A receber</span>
                         <span className="summary-icon icon-green">
                             <Icon name="arrowDown" />
                         </span>
-                    </div>
+                    </span>
                     <strong>{currency(cashIn)}</strong>
-                    <div className="summary-foot">
+                    <span className="summary-foot">
                         <span className="summary-note">Valores em aberto</span>
-                    </div>
-                    <div className="mini-progress">
+                    </span>
+                    <span className="mini-progress">
                         <i
                             className="progress-green"
                             style={{
                                 width: `${cashIn + cashOut ? Math.min(100, (cashIn / (cashIn + cashOut)) * 100) : 0}%`,
                             }}
                         />
-                    </div>
-                </article>
-                <article className="summary-card">
-                    <div className="summary-top">
+                    </span>
+                </button>
+                <button type="button" className="summary-card" onClick={() => onCreate("lancamentos", "pagar")}>
+                    <span className="summary-top">
                         <span>A pagar</span>
                         <span className="summary-icon icon-peach">
                             <Icon name="arrowUp" />
                         </span>
-                    </div>
+                    </span>
                     <strong>{currency(cashOut)}</strong>
-                    <div className="summary-foot">
+                    <span className="summary-foot">
                         <span className={overdue ? "summary-warning" : "summary-note"}>
                             {overdue ? `${overdue} vencido${overdue > 1 ? "s" : ""}` : "Nenhum vencido"}
                         </span>
-                    </div>
-                    <div className="mini-progress">
+                    </span>
+                    <span className="mini-progress">
                         <i
                             className="progress-peach"
                             style={{
                                 width: `${cashIn + cashOut ? Math.min(100, (cashOut / (cashIn + cashOut)) * 100) : 0}%`,
                             }}
                         />
-                    </div>
-                </article>
-                <article className="summary-card">
-                    <div className="summary-top">
+                    </span>
+                </button>
+                <button type="button" className="summary-card" onClick={() => onNavigate("caixa")}>
+                    <span className="summary-top">
                         <span>Movimentado</span>
                         <span className="summary-icon">
                             <Icon name="arrows" />
                         </span>
-                    </div>
+                    </span>
                     <strong>{currency(totalPaid)}</strong>
-                    <div className="summary-foot">
+                    <span className="summary-foot">
                         <span className="summary-note">Baixas em {year}</span>
-                    </div>
-                </article>
+                    </span>
+                </button>
             </section>
 
             <section className="dashboard-panels">

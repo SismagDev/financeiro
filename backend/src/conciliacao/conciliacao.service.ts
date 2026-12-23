@@ -218,12 +218,39 @@ export async function listar(empresa: string, q: ListInput, transaction?: PoolCl
         // Os campos brutos ficam restritos aos cinquenta registros retornados, preservando o contrato da API.
         const dadosPagina = pagina.length ? (await client.query(`${bankSql} SELECT * FROM filtered WHERE id=ANY($6::uuid[]) ORDER BY array_position($6::uuid[],id)`,[...params.slice(0,5),pagina.map(m=>m.id)])).rows : [];
         const registrosSugeridos = new Map(candidates.map(c=>[c.origem+':'+c.id,c]));
+        const previaBanco = q.previa_banco && !cartoes;
+        if (previaBanco && candidates.length > 5000) error('Refine o período ou a conta bancária para conferir todas as sugestões do lote.',400);
+        const pares = previaBanco ? movimentosVisiveis.flatMap(m => {
+            const [melhor,segunda] = suggestions[m.id];
+            if (m.revisao || m.ignorado_motivo || !melhor || melhor.pontos < 80 ||
+                melhor.pontos === segunda?.pontos || melhor.origem === 'lancamentos') return [];
+            const chave = melhor.origem+':'+melhor.id;
+            const baixa = registrosSugeridos.get(chave);
+            const valor = Number(m.disponivel);
+            if (!baixa || !Number.isSafeInteger(valor) || valor <= 0 || Number(baixa.disponivel) !== valor) return [];
+            return [{
+                chave, movimento_id:String(m.id), descricao:String(m.descricao), data:new Date(m.data).toISOString(),
+                banco_id:String(m.banco_id), valor_centavos:Number(m.valor_centavos),
+                sugestao:{id:melhor.id, origem:melhor.origem, pontos:melhor.pontos, descricao:String(baixa.descricao),
+                    tipo:String(baixa.tipo), data:String(baixa.data).slice(0,10), disponivel:valor},
+            }];
+        }) : [];
+        const prioridades = new Map<string,{pontos:number; empate:boolean}>();
+        for (const {chave,sugestao} of pares) {
+            const atual = prioridades.get(chave);
+            if (!atual || sugestao.pontos > atual.pontos) prioridades.set(chave,{pontos:sugestao.pontos,empate:false});
+            else if (sugestao.pontos === atual.pontos) atual.empate = true;
+        }
+        const loteBanco = previaBanco ? pares.filter(({chave,sugestao})=>{
+            const maior = prioridades.get(chave)!;
+            return !maior.empate && maior.pontos === sugestao.pontos;
+        }) : undefined;
         const filtrosCartoes = q.modo === 'cartoes' && !q.previa_cartoes ? (await client.query(`SELECT
             array_remove(array_agg(DISTINCT NULLIF(btrim(modalidade),'') ORDER BY NULLIF(btrim(modalidade),'')),NULL) modalidade,
             array_remove(array_agg(DISTINCT NULLIF(btrim(bandeira),'') ORDER BY NULLIF(btrim(bandeira),'')),NULL) bandeira,
             array_remove(array_agg(DISTINCT NULLIF(btrim(estabelecimento),'') ORDER BY NULLIF(btrim(estabelecimento),'')),NULL) estabelecimento
             FROM conciliacao_cartoes WHERE empresa_id=$1`,[empresa])).rows[0] : undefined;
-        return {lote, movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,filtros_cartoes:filtrosCartoes,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
+        return {lote, loteBanco, movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,filtros_cartoes:filtrosCartoes,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
             .map(([id,items])=>[id,items.map((s,index)=>({...s,...(index<3?{registro:registrosSugeridos.get(s.origem+':'+s.id)}:{})}))])),
             sugestoes_cartoes:Object.fromEntries(Object.entries(sugestoesCartoes).filter(([id])=>idsPagina.has(id))),indicadores:stats,pagina:q.pagina,limite:50};
     } finally {if (!transaction) client.release();}
@@ -234,12 +261,18 @@ export async function vincular(empresa: string, usuario: string, input: z.infer<
         if (Array.isArray(input)) {
             alocacoes = input;
         } else {
-            const {lote} = await listar(empresa,{...input.filtros,previa_cartoes:'1'},client);
-            if (!lote || hash(JSON.stringify(lote)) !== input.previa) return error('As sugestões mudaram. Reabra o lote para conferir os vínculos.');
+            const banco = input.filtros.modo === 'banco';
+            const resultado = await listar(empresa,{...input.filtros,previa_cartoes:banco?undefined:'1',previa_banco:banco?'1':undefined},client);
+            const lote = resultado.loteBanco ?? resultado.lote;
+            if (!lote || hash(JSON.stringify(lote)) !== input.previa) return error(banco ? 'As sugestões mudaram.' : 'As sugestões mudaram. Reabra o lote para conferir os vínculos.');
             alocacoes = lote.filter(item => item.sugestao.pontos >= input.minimo)
-                .flatMap(item => item.sugestao.cartoes.map(c => ({
-                    movimento_id: item.movimento_id, cartao_id: c.id, valor_centavos: c.disponivel,
-                })));
+                .flatMap<z.infer<typeof allocationSchema>>(({movimento_id,sugestao}) => {
+                    if ('cartoes' in sugestao) return sugestao.cartoes.map(c => ({
+                        movimento_id, cartao_id:c.id, valor_centavos:c.disponivel,
+                    }));
+                    return [{movimento_id, valor_centavos:sugestao.disponivel,
+                        ...(sugestao.origem === 'recebimentos' ? {recebimento_id:sugestao.id} : {movimentacao_id:sugestao.id})}];
+                });
             if (!alocacoes.length) return error('Nenhum vínculo elegível.');
         }
         const cartoes = new Set<string>();

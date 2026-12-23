@@ -31,7 +31,8 @@ router.post('/origens',write,action(async(req,res)=>{const p=z.object({recebimen
 router.post('/transferencias/:id/entrada',write,action(async(req,res)=>res.json(await service.confirmarEntrada(req.empresaId!,req.currentUser!.id,uuid.parse(req.params.id),z.object({data:z.string().date()}).strict().parse(req.body).data))));
 router.get('/',action(async(req,res)=>{
     const result = await service.listar(req.empresaId!,schema.listSchema.parse(req.query));
-    res.json(result.lote ? {lote:result.lote, previa:hash(JSON.stringify(result.lote))} : result);
+    const lote = result.loteBanco ?? result.lote;
+    res.json(lote ? {lote, previa:hash(JSON.stringify(lote))} : result);
 }));
 router.get('/cartoes',action(async(req,res)=>res.json(await service.listarCartoes(req.empresaId!,schema.listSchema.parse(req.query)))));
 router.get('/cartoes/resumo',action(async(req,res)=>res.json(await service.resumoCartoes(req.empresaId!,schema.listSchema.parse(req.query)))));

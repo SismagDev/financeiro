@@ -248,6 +248,37 @@ async function run(){
         await updateCompanySettings(e,{nome:'Empresa sintética A',data_inicio_conciliacao:null});
         assert.equal((await service.dadosIniciais(e)).config.data_inicio_conciliacao,null);
         assert.ok((await service.listar(e,custom)).financeiros.some(f=>f.descricao==='Período teste Aberta antiga'));
+        const batchClient=await pool.connect();
+        try {
+            await batchClient.query('BEGIN');
+            for(let i=1;i<=55;i++){
+                const valor=200+i;
+                const tipo=i===1?'receber':'pagar';
+                const conta=await createLaunches(e,{descricao:'Água mensal '+i,tipo,valor,data_vencimento:'2026-10-15',banco_id:bank},batchClient);
+                if(i!==55) await createSettlement(batchClient,e,tipo==='pagar'?'movimentacoes':'recebimentos',
+                    {lancamentoId:conta.id!,formaPagamentoId:form,bancoId:bank,valor,data:'2026-10-15'});
+            }
+            await batchClient.query(`INSERT INTO conciliacao_movimentos(empresa_id,banco_id,anexo_id,identidade,assinatura,data,data_original,valor_centavos,descricao,descricao_normalizada,bruto)
+                SELECT $1,$2,$3,'lote:'||n,'lote-'||n,'2026-10-15','20261015',
+                    CASE WHEN n=1 THEN 20100 WHEN n=56 THEN -25300 WHEN n=57 THEN -25400 ELSE -(200+n)*100 END,
+                    CASE WHEN n=56 THEN 'TesteLote débito' ELSE 'TesteLote Água '||n END,'teste','{}'
+                FROM generate_series(1,57) n`,[e,bank,m.anexo_id]);
+            await batchClient.query('COMMIT');
+        } finally {batchClient.release();}
+        const filtros=listSchema.parse({busca:'TesteLote',bancos:bank,pagina:2});
+        const previewBank=async()=> (await service.listar(e,{...filtros,previa_banco:'1'})).loteBanco!;
+        const pares=await previewBank();
+        assert.equal(pares.length,53,'duas páginas, empate, baixa disputada e conta pendente');
+        assert.ok(pares.every(p=>p.sugestao.pontos===100));
+        const pedido={filtros,minimo:90,previa:hash(JSON.stringify(pares))};
+        await service.vincular(e,user,[{movimento_id:pares[0].movimento_id,valor_centavos:pares[0].sugestao.disponivel,
+            ...(pares[0].sugestao.origem==='recebimentos'?{recebimento_id:pares[0].sugestao.id}:{movimentacao_id:pares[0].sugestao.id})}]);
+        await assert.rejects(service.vincular(e,user,pedido),/sugestões mudaram/);
+        const novos=await previewBank();
+        assert.equal(novos.length,52);
+        assert.equal((await service.vincular(e,user,{...pedido,previa:hash(JSON.stringify(novos))})).quantidade,52);
+        assert.equal((await previewBank()).length,0);
+        assert.equal((await pool.query('SELECT COUNT(*)::int n FROM conciliacao_vinculos WHERE movimento_id=ANY($1::uuid[]) AND desfeito_em IS NULL',[pares.map(p=>p.movimento_id)])).rows[0].n,53);
         console.log('OK: período independente, limites inclusivos, baixa de conta antiga, filtro personalizado e data inicial por empresa.');
         console.log('OK: migration idempotente, várias contas Itaú, prévia/repetição, isolamento, sugestões, concorrência real de importação/alocação, parcialidade, reversão, proteção de baixas/formas, lançamento rápido.');
         console.log('OK: bruto 100 → retenção 3 → repasse 97 → trânsito zero; nenhuma receita duplicada ou saída fictícia; estorno do repasse; depósito físico com disponibilidade; Gestão de Caixa e dashboard.');

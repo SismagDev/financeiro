@@ -13,6 +13,7 @@ export const listSchema = z.object({ de: z.string().date().optional(), ate: z.st
     financeiro_periodo: z.enum(['automatico','personalizado']).default('automatico'),
     financeiro_de: z.string().date().optional(), financeiro_ate: z.string().date().optional(),
     previa_cartoes: z.literal('1').optional(),
+    previa_banco: z.literal('1').optional(),
     modo: z.enum(['banco','cartoes']).default('banco'),
     busca: z.string().trim().max(200).default(''), status: z.enum(['pendentes','conciliados','todos']).default('pendentes'),
     modalidade: z.string().trim().min(1).optional(),
@@ -26,7 +27,7 @@ export const allocationSchema = z.object({ movimento_id: uuid, valor_centavos: c
     movimentacao_id: uuid.optional(), recebimento_id: uuid.optional(), cartao_id: uuid.optional(), transferencia_id: uuid.optional() }).strict()
     .refine(v => [v.movimentacao_id,v.recebimento_id,v.cartao_id,v.transferencia_id].filter(Boolean).length === 1, 'Selecione exatamente um destino');
 export const automaticLinkSchema = z.object({
-    filtros: listSchema.refine(q => q.modo === 'cartoes'),
+    filtros: listSchema,
     minimo: z.number().int().min(80),
     previa: z.string().length(64),
 }).strict();

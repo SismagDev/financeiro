@@ -12,6 +12,7 @@ async function run(){
   const otherCard={...cardCandidates[0],id:'outro-recebivel',data:'2026-10-01',estabelecimento:'outro-estabelecimento',modalidade:'crédito',bandeira:'Mastercard'};
   const cardFilters={modalidade:['crédito','débito'],bandeira:['Mastercard','Visa'],estabelecimento:['loja-rede','outro-estabelecimento']};
   const linked=new Set<string>();let cardLinked=false,failCardLink=true;const writes:{path:string;company:string|undefined;body:unknown}[]=[],errors:string[]=[];
+  let bankChanged=false;
   const config={dias_tolerancia:3,tolerancia_centavos:1,confirmar_lote:false,mapeamentos:{},contratos:[],data_inicio_conciliacao:'2017-01-01'};
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(ids=>localStorage.setItem('fluxo-companies:audit',JSON.stringify(ids)),companies);
@@ -27,6 +28,18 @@ async function run(){
    }
    if(p.startsWith('/conciliacao')){
     const company=r.headers()['x-empresa-id'];assert.ok(companies.includes(company));
+    if(p==='/conciliacao/'&&u.searchParams.has('previa_banco')){
+     const lote=(bankChanged?[90]:[90,80]).map((pontos,index)=>({
+      movimento_id:index?nextMovement:movement,banco_id:banks[0],descricao:'Débito Água '+index,data:'2026-10-15',valor_centavos:-5000,
+      sugestao:{descricao:'Conta de água '+index,tipo:'pagar',data:'2026-10-15',disponivel:5000,pontos}
+     }));
+     return route.fulfill({json:{previa:(bankChanged?'c':'b').repeat(64),lote}});
+    }
+    if(p==='/conciliacao/vinculos'&&r.postDataJSON().filtros?.modo==='banco'){
+     assert.equal(r.postDataJSON().minimo,80);
+     bankChanged=true;
+     return route.fulfill({status:409,json:{message:'Saldo alterado.'}});
+    }
     if(p==='/conciliacao/vinculos'&&r.method()==='POST'&&r.postDataJSON().alocacoes.some((a:{cartao_id?:string})=>a.cartao_id)&&failCardLink){failCardLink=false;return route.fulfill({status:409,json:{message:'Saldo alterado. Confira antes de tentar novamente.'}});}
     if(r.method()!=='GET'){const body=r.postDataJSON();writes.push({path:p,company,body});if(p==='/conciliacao/vinculos'){if(body.alocacoes.some((a:{cartao_id?:string})=>a.cartao_id))cardLinked=true;else body.alocacoes.forEach((a:{movimento_id:string})=>linked.add(a.movimento_id));}return route.fulfill({json:{quantidade:1}});}
     if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[otherCard,cardCandidates[0]].filter(c=>
@@ -58,6 +71,19 @@ async function run(){
   assert.equal(writes.length,0);assert.equal(await page.getByRole('option',{name:'Todas as empresas'}).count(),0);
   await page.getByLabel('Empresa da conciliação').selectOption(companies[0]);
   await page.getByRole('heading',{name:'Movimentações do extrato'}).waitFor();
+  await page.getByRole('button',{name:'Vincular todos'}).click();
+  const bankBatch=page.getByRole('dialog',{name:'Vincular todos'});
+  const bankMinimum=bankBatch.getByLabel('Mínimo de pontos para aprovar');
+  assert.equal(await bankMinimum.inputValue(),'90');
+  await bankBatch.getByText('1 movimento será vinculado').waitFor();
+  await bankBatch.getByText('Conta de água 0').waitFor();
+  await bankMinimum.fill('80');
+  await bankBatch.getByText('2 movimentos serão vinculados').waitFor();
+  await bankBatch.getByRole('button',{name:'Confirmar vínculos'}).click();
+  await bankBatch.getByText(/Prévia atualizada/).waitFor();
+  await bankBatch.getByText('1 movimento será vinculado').waitFor();
+  assert.equal(await bankMinimum.inputValue(),'80');
+  await bankBatch.getByRole('button',{name:'Cancelar'}).click();
   const filters=page.getByRole('group',{name:'Filtros da conciliação'});
   const filtersBelowMovement=()=>filters.evaluate(element=>element.previousElementSibling?.textContent?.includes('Selecione um movimento do extrato.'));
   assert.ok(await filtersBelowMovement());

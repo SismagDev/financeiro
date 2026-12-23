@@ -14,9 +14,10 @@ import { ReconciliationDemo } from './ReconciliationDemo';
 import { AcquirerTransitHelp, ReconciliationHelp, ReconciliationScoreHelp } from './ReconciliationHelp';
 import { bankLabel, date, money, type Attachment, type Card, type CardSuggestion, type Dados, type Financial, type History, type Listing, type Movement, type Request } from './conciliacao-types';
 import './ReconciliationPage.css';
-type CardBatch = {
+type LinkBatch = {
     previa: string;
-    lote: {movimento_id:string; descricao:string; data:string; sugestao:CardSuggestion}[];
+    lote: {movimento_id:string; descricao:string; data:string; banco_id?:string; valor_centavos?:number;
+        sugestao:CardSuggestion | {descricao:string; tipo:string; data:string; disponivel:number; pontos:number}}[];
 };
 type ReviewItem={key:string;movement:Movement;financial?:Financial;card?:CardSuggestion;pontos:number;confianca:string;motivos:string[]};
 function reviewItems(listing:Listing,mode:string):ReviewItem[] {
@@ -99,7 +100,7 @@ function Workspace({company}:{company:Company}) {
     const [reviewMode,setReviewMode]=useState('rapido'),[fastSelected,setFastSelected]=useState<string[]>([]);
     const [review,setReview]=useState<{key:string;skipped:string[]}|null>(null);
     const [cardSummary,setCardSummary]=useState<Record<string,string|number>>({});
-    const [batch,setBatch] = useState<CardBatch|null>(null);
+    const [batch,setBatch] = useState<LinkBatch|null>(null);
     const [minimum,setMinimum] = useState('90');
     const validMinimum = Number.isInteger(Number(minimum)) && Number(minimum) >= 80;
     const eligible = validMinimum ? batch?.lote.filter(item => item.sugestao.pontos >= Number(minimum)) ?? [] : [];
@@ -113,7 +114,7 @@ function Workspace({company}:{company:Company}) {
         const response=await fetch(API+'/conciliacao'+path,{method:method||(body?'POST':'GET'),credentials:'include',cache:'no-store',signal:abort.current?.signal,
             headers:{'x-empresa-id':company.id,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
         notifyExpiredSession(response);
-        const value=await response.json().catch(()=>null);if(!response.ok)throw new Error(value?.message||'Não foi possível concluir a operação');return value;
+        const value=await response.json().catch(()=>null);if(!response.ok)throw Object.assign(new Error(value?.message||'Não foi possível concluir a operação'),{status:response.status});return value;
     },[company.id]);
     const query=new URLSearchParams({...(de?{de}:{}),...(ate?{ate}:{}),pagina:String(page),modo:tab==='cartoes'?'cartoes':'banco',...(banks!==null?{bancos:banks.join(',')}:{})});
     if(tab==='cartoes'){
@@ -230,20 +231,28 @@ function Workspace({company}:{company:Company}) {
         const nextListing=await refresh();
         if(nextListing)advanceReview(nextListing,true);
     }
+    const batchUrl = '/?'+listingQuery+(tab==='cartoes'?'&previa_cartoes=1':'&previa_banco=1');
+    const batchUnit = tab==='cartoes'?'crédito':'movimento';
     async function openBatch() {
-        const preview = await request<CardBatch>('/?'+listingQuery+'&previa_cartoes=1');
-        setBatch(preview);
+        setBatch(await request<LinkBatch>(batchUrl));
         setMinimum('90');
         setModal('batch');
     }
     async function linkBatch() {
         if (!batch || !eligible.length) return;
-        await request('/vinculos',{
-            filtros:Object.fromEntries(new URLSearchParams(listingQuery)), minimo:Number(minimum), previa:batch.previa,
-        });
+        try {
+            await request('/vinculos',{
+                filtros:Object.fromEntries(new URLSearchParams(listingQuery)), minimo:Number(minimum), previa:batch.previa,
+            });
+        } catch (err) {
+            if (tab!=='banco' || !(err instanceof Error) || !('status' in err) || err.status!==409) throw err;
+            setBatch(await request<LinkBatch>(batchUrl));
+            setError('Prévia atualizada. Confira os movimentos antes de confirmar novamente. '+err.message);
+            return;
+        }
         setModal('');
         setBatch(null);
-        setNotice(eligible.length === 1 ? '1 crédito vinculado.' : eligible.length+' créditos vinculados.');
+        setNotice(eligible.length === 1 ? '1 '+batchUnit+' vinculado.' : eligible.length+' '+batchUnit+'s vinculados.');
         await refresh();
     }
     function quickOpen(m:Movement,f?:Financial){setQuick(m);setPending(f??null);setPayment('');setPlan('');setExpanded(false);setModal('quick');}
@@ -289,7 +298,7 @@ function Workspace({company}:{company:Company}) {
             await request('/vinculos',{alocacoes:safePairs.map(p=>({movimento_id:p.movimento_id,valor_centavos:Number(listing.movimentos.find(m=>m.id===p.movimento_id)?.disponivel),...(p.s.origem==='recebimentos'?{recebimento_id:p.s.id}:{movimentacao_id:p.s.id})}))});await refresh();setNotice('Lote conciliado.');
         })}>Confirmar sugestões seguras ({safePairs.length})</button><span>{Object.values(listing.sugestoes).filter(s=>s.length).length} sugestões nesta página · {listing.movimentos.filter(m=>!(listing.sugestoes[m.id]?.length)).length} sem correspondência nesta página</span></div>}
         <div className="recon-actions"><button type="button" className="button button-secondary" disabled={busy||!allReviews.length} onClick={openReview}>Revisar sugestões</button>
-            {tab==='cartoes'&&<button type="button" className="button button-primary" disabled={busy} onClick={()=>void run(openBatch)}><Icon name="check" size={17}/> Vincular todos</button>}
+            <button type="button" className="button button-primary" disabled={busy} onClick={()=>void run(openBatch)}><Icon name="check" size={17}/> Vincular todos</button>
         </div>
         </>}
         {(tab==='banco'||tab==='cartoes')&&<>
@@ -341,12 +350,22 @@ function Workspace({company}:{company:Company}) {
                     <label className="form-field">Mínimo de pontos para aprovar
                         <input type="number" min={80} required value={minimum} disabled={busy} onChange={e=>setMinimum(e.target.value)}/>
                     </label>
-                    <strong aria-live="polite">{eligible.length===1?'1 crédito será vinculado':eligible.length+' créditos serão vinculados'}</strong>
+                    <strong aria-live="polite">{eligible.length===1?'1 '+batchUnit+' será vinculado':eligible.length+' '+batchUnit+'s serão vinculados'}</strong>
                 </div>
-                {validMinimum?<p>Pontuações a partir de {minimum} pontos, sem empate ou disputa entre créditos.</p>
+                {validMinimum?<p>Pontuações a partir de {minimum} pontos, sem empate ou disputa entre {batchUnit}s.</p>
                     :<p className="inline-error">Informe um número inteiro a partir de 80.</p>}
                 {eligible.length>0&&<div className="recon-batch-list">
-                    {eligible.map(({movimento_id,descricao,data,sugestao})=>{
+                    {eligible.map(({movimento_id,descricao,data,banco_id,valor_centavos,sugestao})=>{
+                        if (!('cartoes' in sugestao)) return <article key={movimento_id} className="recon-review-columns recon-row">
+                            <section><strong>{descricao}</strong>
+                                <div>{date(data)} · {bankText(banco_id ?? null)}</div>
+                                <strong>{money(valor_centavos)}</strong>
+                            </section>
+                            <section><strong>{sugestao.descricao}</strong>
+                                <div>{sugestao.tipo==='pagar'?'A pagar':'A receber'} · Baixa em {date(sugestao.data)}</div>
+                                <strong>{money(sugestao.disponivel)} · {sugestao.pontos} pontos</strong>
+                            </section>
+                        </article>;
                         const cards = sugestao.cartoes;
                         const dates = cards.map(c=>c.data).sort();
                         const modes = [...new Set(cards.map(c=>c.modalidade || 'Modalidade não informada'))];

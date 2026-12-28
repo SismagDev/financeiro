@@ -25,9 +25,9 @@ export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boole
             <h3>Conciliação de cartões · até 115 pontos</h3>
             <ul>
                 <li><strong>60 pontos</strong> se o banco de destino coincide e os líquidos disponíveis de um ou mais recebíveis somam o saldo do depósito.</li>
-                <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem previsão, o primeiro dia útil após a venda serve de referência.</li>
+                <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem data informada, usamos o prazo em dias úteis. Se o prazo for desconhecido, usamos o primeiro dia útil após a venda.</li>
                 <li><strong>+10 pontos</strong> pelo mesmo estabelecimento. Números divergentes impedem a sugestão.</li>
-                <li><strong>+10 pontos</strong> se o crédito ocorrer no primeiro dia útil após todas as vendas. Créditos anteriores ficam de fora. Sábados, domingos e feriados nacionais não contam.</li>
+                <li><strong>+10 pontos</strong> se o crédito ocorrer no dia útil esperado para todas as vendas. “2 dias úteis” indica o segundo dia útil. “Até 2 dias úteis” aceita o primeiro e o segundo. A tolerância começa após o último dia do prazo.</li>
                 <li><strong>+15 pontos</strong> se o histórico menciona a adquirente.</li>
             </ul>
             <p>Entram recebíveis aprovados, com saldo e sem revisão pendente. Se a sigla da Rede for reconhecida, a busca fica restrita à bandeira. Ajuste as siglas em <strong>Configurações → Bandeiras da Rede no extrato</strong>.</p>
@@ -38,10 +38,13 @@ export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boole
             <h3>Conciliação bancária · até 100 pontos</h3>
             <ul>
                 <li><strong>60 pontos</strong> pelos critérios obrigatórios de conta bancária, sentido (entrada ou saída) e valor disponível iguais.</li>
-                <li><strong>Data.</strong> +25 no mesmo dia ou +10 em outro dia dentro da tolerância.</li>
-                <li><strong>+15 pontos</strong> por uma palavra em comum com mais de duas letras. A comparação ignora maiúsculas e acentos.</li>
+                <li><strong>Data.</strong> +25 no mesmo dia, +20 com um dia de diferença ou no primeiro dia útil após a baixa e +10 nos demais dias. A tolerância configurada continua valendo.</li>
+                <li><strong>+15 pontos</strong> se todos os termos relevantes coincidirem ou se o nome do extrato tiver pelo menos três termos relevantes e aparecer inteiro, na mesma ordem, na descrição financeira. Coincidências parciais valem +10 por dois ou mais termos ou +3 por um. A comparação ignora acentos, números isolados e termos como PIX, enviado, boleto, pago e LTDA.</li>
+                <li>Se os demais termos coincidirem, uma palavra de pelo menos seis letras pode variar em uma letra ou inverter duas letras vizinhas e manter os 15 pontos. Essa aproximação exige ao menos um termo igual e limita o total a 99 pontos.</li>
+                <li>CPF ou CNPJ igual com nome compatível garante pelo menos 95 pontos. Documentos divergentes ou ambíguos limitam a nota a 79. Nomes sem confirmação suficiente exigem revisão individual.</li>
+                <li>Com documento no extrato e um termo em comum, o histórico pode elevar a nota a 95. São necessários pelo menos três vínculos integrais ativos com a mesma descrição bancária, conta, sentido e descrição financeira, sem divergências.</li>
             </ul>
-            <p><strong>Alta confiança</strong> exige 85 pontos ou mais e um único candidato. Vários candidatos ou uma busca limitada deixam a sugestão <strong>ambígua</strong>.</p>
+            <p><strong>Alta confiança</strong> exige identificação suficiente, 85 pontos ou mais e um único candidato sem disputa pendente. A busca por texto não remove concorrentes do mesmo período. Só o movimento de maior pontuação pode entrar no lote, sem empate. Vários candidatos ou uma busca limitada deixam a sugestão <strong>ambígua</strong>.</p>
         </>}
         <p>{toleranceDays !== undefined && <>Tolerância atual de <strong>{toleranceDays} {toleranceDays === 1 ? "dia" : "dias"}</strong>. </>}Confira os dados em <strong>Revisar sugestão</strong> antes de vincular.</p>
     </>;

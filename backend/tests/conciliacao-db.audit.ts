@@ -62,15 +62,14 @@ async function run(){
             baixa=(await createSettlement(c,e,'movimentacoes',{lancamentoId:launch,formaPagamentoId:form,bancoId:bank,valor:50,data:'2026-10-10'})).id;await c.query('COMMIT');}finally{c.release();}
         const q=listSchema.parse({});
         await pool.query(`INSERT INTO conciliacao_movimentos(empresa_id,banco_id,anexo_id,identidade,assinatura,data,data_original,valor_centavos,descricao,descricao_normalizada,bruto)
-            SELECT $1,$2,$3,'ordem-banco:'||n,'fixture-ordenacao-'||n,CASE WHEN n<=25 THEN '2026-10-01'::timestamptz ELSE '2026-10-02'::timestamptz END,
-            CASE WHEN n<=25 THEN '20261001' ELSE '20261002' END,-1,'Sem correspondência '||n,'sem correspondencia','{}'::jsonb FROM generate_series(1,51) n`,[e,bank,m.anexo_id]);
+            SELECT $1,$2,$3,'ordem-banco:'||n,'fixture-ordenacao-'||n,CASE WHEN n<=25 THEN '2026-10-01'::timestamptz ELSE '2026-10-12'::timestamptz END,
+            CASE WHEN n<=25 THEN '20261001' ELSE '20261012' END,-1,'Sem correspondência '||n,'sem correspondencia','{}'::jsonb FROM generate_series(1,51) n`,[e,bank,m.anexo_id]);
         const listed=await service.listar(e,q);assert.equal(listed.sugestoes[m.id][0].confianca,'Alta confiança');
         assert.equal(listed.sugestoes[m.id][0].registro.id,baixa,'sugestão inclui o registro financeiro para exibir sem navegar de página');
-        assert.equal(listed.movimentos[0].id,m.id,'sugestão posterior em data sobe antes de 51 movimentos antigos sem vínculo');
         const secondPage=await service.listar(e,{...q,pagina:2});
         const ordered=[...listed.movimentos,...secondPage.movimentos];
         assert.equal(ordered.length,52);assert.equal(new Set(ordered.map(r=>r.id)).size,52,'paginação não duplica nem omite movimentos');
-        const dates=ordered.slice(1).map(r=>new Date(r.data).toISOString());assert.deepEqual(dates,[...dates].sort(),'grupo sem sugestões mantém data crescente');
+        const dates=ordered.map(r=>new Date(r.data).toISOString());assert.deepEqual(dates,[...dates].sort().reverse(),'data decrescente entre páginas, mesmo com sugestões');
         await pool.query("UPDATE conciliacao_movimentos SET ignorado_motivo='Fixture de ordenação concluída' WHERE empresa_id=$1 AND identidade LIKE 'ordem-banco:%'",[e]);
         const alloc={movimento_id:m.id,movimentacao_id:baixa,valor_centavos:5000};
         const results=await Promise.allSettled([service.vincular(e,user,[alloc]),service.vincular(e,user,[alloc])]);
@@ -154,7 +153,7 @@ async function run(){
         const rede=(await pool.query<{id:string}>(`INSERT INTO conciliacao_adquirentes(empresa_id,nome,bancos_destino,estabelecimentos)
             VALUES($1,'Rede',$2,'["75443708"]') RETURNING id`,[e,[bank]])).rows[0];
         const groupCsv=['data;status;bruto;liquido;mdr;taxas;id;loja;prevista;bandeira;modalidade',
-            ...Array.from({length:50},(_,i)=>`01/09/2026;aprovada;200,00;200,00;0,00;0,00;filler-${i};75443708;13/10/2026;Mastercard;Crédito`),
+            ...Array.from({length:50},(_,i)=>`11/10/2026;aprovada;200,00;200,00;0,00;0,00;filler-${i};75443708;13/10/2026;Mastercard;Crédito`),
             ...['50,00','30,00','17,00'].map((v,i)=>`10/10/2026;aprovada;${['51,00','31,00','18,00'][i]};${v};1,00;1,00;grupo-${i};75443708;13/10/2026;Visa;Crédito`)].join('\n');
         const groupInput={...cardInput,adquirente_id:rede.id,arquivo:Buffer.from(groupCsv).toString('base64'),mapeamento:{...cardInput.mapeamento,colunas:{...cardInput.mapeamento.colunas,prevista:'prevista',bandeira:'bandeira',modalidade:'modalidade'}}};
         const groupPreview=await service.importar(e,user,groupInput);await service.importar(e,user,{...groupInput,confirmar:true,previa_hash:groupPreview.previa_hash});
@@ -180,19 +179,14 @@ async function run(){
         assert.deepEqual((await service.listar(e,{...excluded,previa_cartoes:'1'})).lote,[]);
         assert.ok(suggestion.cartoes.every(c=>!firstPage.some(p=>p.id===c.id)),'candidatos fora da página continuam revisáveis na sugestão');
         await pool.query(`INSERT INTO conciliacao_movimentos(empresa_id,banco_id,anexo_id,identidade,assinatura,data,data_original,valor_centavos,descricao,descricao_normalizada,bruto)
-            SELECT $1,$2,$3,'ordem-cartoes:'||n,'fixture-cartoes-'||n,'2026-09-01'::timestamptz,'20260901',1,'RECEBIMENTO REDE sem vínculo '||n,'recebimento rede sem vinculo','{}'::jsonb FROM generate_series(1,51) n`,[e,bank,m.anexo_id]);
+            SELECT $1,$2,$3,'ordem-cartoes:'||n,'fixture-cartoes-'||n,'2026-10-14'::timestamptz,'20261014',1,'RECEBIMENTO REDE sem vínculo '||n,'recebimento rede sem vinculo','{}'::jsonb FROM generate_series(1,51) n`,[e,bank,m.anexo_id]);
         const cardOrderQuery={...q,modo:'cartoes' as const,busca:'Rede'};
         const cardPage=await service.listar(e,cardOrderQuery),cardPage2=await service.listar(e,{...cardOrderQuery,pagina:2});
-        assert.ok(cardPage.movimentos.some(row=>row.id===groupMovement.id),'sugestão de cartão aparece na primeira página antes dos 51 créditos anteriores');
-        const cardOrder=[...cardPage.movimentos,...cardPage2.movimentos],allCardSuggestions={...cardPage.sugestoes_cartoes,...cardPage2.sugestoes_cartoes};
-        const priority=cardOrder.map(row=>!!allCardSuggestions[row.id]?.length);
-        assert.deepEqual(priority,[...priority].sort((a,b)=>Number(b)-Number(a)),'cartões agrupam sugestões antes das pendências sem correspondência');
-        for(const hasSuggestion of [true,false]){
-            const group=cardOrder.filter(row=>!!allCardSuggestions[row.id]?.length===hasSuggestion);
-            const score=(id:string)=>Math.max(0,...(allCardSuggestions[id]||[]).map(s=>s.pontos));
-            const expected=[...group].sort((a,b)=>score(b.id)-score(a.id)||new Date(a.data).getTime()-new Date(b.data).getTime()||a.id.localeCompare(b.id));
-            assert.deepEqual(group.map(row=>row.id),expected.map(row=>row.id),'pontuação decrescente com data e ID como desempates');
-        }
+        const cardOrder=[...cardPage.movimentos,...cardPage2.movimentos];
+        const cardDates=cardOrder.map(row=>new Date(row.data).toISOString());
+        assert.deepEqual(cardDates,[...cardDates].sort().reverse(),'extrato de cartões em data decrescente entre páginas');
+        assert.ok(!cardPage.movimentos.some(row=>row.id===groupMovement.id),'movimentos mais recentes precedem a sugestão');
+        assert.ok(cardPage2.sugestoes_cartoes[groupMovement.id]?.length,'sugestão disponível na página do movimento');
         const cardAllocations = suggestion.cartoes.map(c=>({movimento_id:groupMovement.id,cartao_id:c.id,valor_centavos:c.disponivel}));
         await assert.rejects(service.vincular(e,user,cardAllocations),/Escolha o plano de despesas/);
         assert.equal((await service.listar(e,groupQuery)).movimentos.length,1,'repasse sem plano é revertido');
@@ -254,14 +248,14 @@ async function run(){
             for(let i=1;i<=55;i++){
                 const valor=200+i;
                 const tipo=i===1?'receber':'pagar';
-                const conta=await createLaunches(e,{descricao:'Água mensal '+i,tipo,valor,data_vencimento:'2026-10-15',banco_id:bank},batchClient);
+                const conta=await createLaunches(e,{descricao:'TesteLote Água mensal '+i,tipo,valor,data_vencimento:'2026-10-15',banco_id:bank},batchClient);
                 if(i!==55) await createSettlement(batchClient,e,tipo==='pagar'?'movimentacoes':'recebimentos',
                     {lancamentoId:conta.id!,formaPagamentoId:form,bancoId:bank,valor,data:'2026-10-15'});
             }
             await batchClient.query(`INSERT INTO conciliacao_movimentos(empresa_id,banco_id,anexo_id,identidade,assinatura,data,data_original,valor_centavos,descricao,descricao_normalizada,bruto)
                 SELECT $1,$2,$3,'lote:'||n,'lote-'||n,'2026-10-15','20261015',
                     CASE WHEN n=1 THEN 20100 WHEN n=56 THEN -25300 WHEN n=57 THEN -25400 ELSE -(200+n)*100 END,
-                    CASE WHEN n=56 THEN 'TesteLote débito' ELSE 'TesteLote Água '||n END,'teste','{}'
+                    CASE WHEN n=56 THEN 'TesteLote débito' ELSE 'TesteLote Água mensal '||n END,'teste','{}'
                 FROM generate_series(1,57) n`,[e,bank,m.anexo_id]);
             await batchClient.query('COMMIT');
         } finally {batchClient.release();}
@@ -270,6 +264,10 @@ async function run(){
         const pares=await previewBank();
         assert.equal(pares.length,53,'duas páginas, empate, baixa disputada e conta pendente');
         assert.ok(pares.every(p=>p.sugestao.pontos===100));
+        const perdeMesmoFiltrado=await service.listar(e,{...filtros,pagina:1,busca:'TesteLote débito',previa_banco:'1'});
+        assert.equal(perdeMesmoFiltrado.movimentos.length,1);
+        assert.equal(perdeMesmoFiltrado.sugestoes[perdeMesmoFiltrado.movimentos[0].id][0].confianca,'Menor pontuação');
+        assert.deepEqual(perdeMesmoFiltrado.loteBanco,[]);
         const pedido={filtros,minimo:90,previa:hash(JSON.stringify(pares))};
         await service.vincular(e,user,[{movimento_id:pares[0].movimento_id,valor_centavos:pares[0].sugestao.disponivel,
             ...(pares[0].sugestao.origem==='recebimentos'?{recebimento_id:pares[0].sugestao.id}:{movimentacao_id:pares[0].sugestao.id})}]);

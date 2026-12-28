@@ -1,22 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { previsao, ordenarMovimentos, sugerirCartoes, type DepositoCartao, type RecebivelCandidato } from '../src/conciliacao/correspondencias';
+import { previsao, sugerirCartoes, type DepositoCartao, type RecebivelCandidato } from '../src/conciliacao/correspondencias';
+import { prazoNormalizado } from '../src/conciliacao/importadores';
 import { settingsSchema } from '../src/conciliacao/conciliacao.schemas';
 
 const deposito = (patch: Partial<DepositoCartao> = {}): DepositoCartao => ({ id:'deposito',empresa_id:'empresa',banco_id:'banco',data:'2026-10-13',descricao:'RECEBIMENTOS REDECARD',valor_centavos:9700,disponivel:9700,revisao:false,ignorado_motivo:null,...patch });
 const cartao = (patch: Partial<RecebivelCandidato> = {}): RecebivelCandidato => ({ id:'venda',empresa_id:'empresa',adquirente_id:'rede',adquirente:'Rede',bancos_destino:['banco'],estabelecimento:'85138355',data:'2026-10-10',prevista:'2026-10-13',bandeira:'Visa',modalidade:'Débito',lote:null,disponivel:9700,revisao:false,status:'aprovada',...patch });
-test('ordenação: sugestões primeiro, data crescente em cada grupo e desempate estável sem alterar a origem',()=>{
- const rows=[{id:'sem-antigo',data:'2026-10-01'},{id:'com-tarde',data:'2026-10-20'},{id:'com-b',data:new Date('2026-10-10T00:00:00Z')},{id:'sem-recente',data:'2026-10-05'},{id:'com-a',data:'2026-10-10'}];
- const before=rows.map(r=>r.id);
- assert.deepEqual(ordenarMovimentos(rows,{'com-tarde':[{}],'com-b':[{}],'com-a':[{}],'sem-antigo':[]}).map(r=>r.id),['com-a','com-b','com-tarde','sem-antigo','sem-recente']);
- assert.deepEqual(ordenarMovimentos(rows,{'com-tarde':[{pontos:60},{pontos:100}],'com-b':[{pontos:90}],'com-a':[{pontos:90}]}).map(r=>r.id),['com-tarde','com-a','com-b','sem-antigo','sem-recente'],'maior pontuação prevalece sobre a data; empate mantém a ordem cronológica e estável');
- assert.deepEqual(ordenarMovimentos(rows,{
-  'com-tarde':[{pontos:95,confianca:'Ambígua'}],
-  'com-a':[{pontos:70,confianca:'Possível correspondência'},{pontos:95,confianca:'Ambígua'}],
-  'com-b':[{pontos:80,confianca:'Possível correspondência'}],
- },true).map(r=>r.id),['com-b','com-a','com-tarde','sem-antigo','sem-recente']);
- assert.deepEqual(rows.map(r=>r.id),before);
-});
 test('cartões: sugere líquido individual, explica confiança e não modifica as entradas',()=>{
  const m=deposito(),c=cartao(),before=JSON.stringify([m,c]);const result=sugerirCartoes([m],[c],3).deposito;
  assert.equal(result.length,1);assert.equal(result[0].valor_centavos,9700);assert.equal(result[0].confianca,'Alta confiança');assert.equal(JSON.stringify([m,c]),before);
@@ -220,4 +209,49 @@ test('busca limitada não autoriza vínculo em lote nem depende das cinco altern
  const r=sugerirCartoes([credito(900,'2026-10-13')],iguais,3);
  assert.equal(r.deposito.length,5);
  assert.ok(r.deposito.every(s=>s.busca_limitada));
+});
+
+test('prazo exato e até N dias úteis respeitam a janela, feriados e tolerância',()=>{
+ const venda=cartao({data:'2026-10-08',prevista:null,prazo:'2 dias úteis'});
+ const ate={...venda,prazo:'ATÉ  2 DIAS UTEIS'};
+ const op=(c:RecebivelCandidato,data:string,dias=0)=>sugerirCartoes([deposito({data})],[c],dias).deposito;
+ assert.equal(previsao(venda.data,ate.prazo,1,100,0),'2026-10-13');
+ assert.equal(previsao(venda.data,'3 dias úteis',1,100,0),'2026-10-14');
+ assert.equal(previsao(venda.data,'10 dias úteis',1,100,0),'2026-10-23');
+ assert.equal(op(venda,'2026-10-09',3).length,0);
+ assert.equal(op(venda,'2026-10-13').length,1);
+ assert.equal(op(ate,'2026-10-09')[0].pontos,op(ate,'2026-10-13')[0].pontos);
+ for(const data of ['2026-10-08','2026-10-10','2026-10-11','2026-10-12','2026-10-14']) assert.equal(op(ate,data).length,0);
+ assert.equal(op(ate,'2026-10-14',1).length,1);
+ assert.equal(op(ate,'2026-10-15',1).length,0);
+ assert.equal(op({...ate,prevista:'2026-10-15'},'2026-10-09').length,0);
+ assert.equal(op({...ate,prevista:'2026-10-15'},'2026-10-15').length,1);
+ assert.equal(prazoNormalizado('2 dia util'),prazoNormalizado('2 dias úteis'));
+ assert.equal(prazoNormalizado('ate 1 dia útil'),prazoNormalizado('1 dias úteis'));
+ assert.notEqual(prazoNormalizado(ate.prazo),prazoNormalizado('2 dias úteis'));
+});
+
+test('Rede: quatro repasses sucessivos fecham sem repetir vendas mesmo com mais de 128 combinações brutas',()=>{
+ const valores=[[21793,495,1981],[991,1981,2972],[1981,1486,2972,991],[1981,2972,6439,1486]];
+ const vendas=valores.flatMap((dia,i)=>dia.map((disponivel,j)=>cartao({
+  id:i+'-'+j,data:'2026-08-'+(10+i),prevista:null,prazo:'1 dia útil',bandeira:'Mastercard',disponivel
+ })));
+ const depositos=valores.map((dia,i)=>({...credito(dia.reduce((a,b)=>a+b),'2026-08-'+(11+i),'dep'+i),
+  descricao:'RECEBIMENTO REDE MAST DB0085138355'}));
+ for(const ordem of [depositos,[...depositos].reverse()]){
+  const resultado=sugerirCartoes(ordem,vendas,3);
+  for(const [i,m] of depositos.entries()){
+   const grupo=resultado[m.id];
+   assert.equal(grupo.length,1);
+   const [s]=grupo;
+   assert.equal(s.pontos,100);
+   assert.equal(s.confianca,'Alta confiança');
+   assert.equal(s.busca_limitada,false);
+   assert.deepEqual(s.cartoes.map(c=>c.id).sort(),valores[i].map((_,j)=>i+'-'+j));
+  }
+ }
+ // Sem os outros depósitos, as alternativas concorrentes voltam a ser relevantes.
+ const isolado=sugerirCartoes([depositos[2]],vendas,3);
+ assert.equal(isolado.dep2[0].confianca,'Ambígua');
+ assert.equal(sugerirCartoes([depositos[3]],vendas,3).dep3[0].busca_limitada,true);
 });

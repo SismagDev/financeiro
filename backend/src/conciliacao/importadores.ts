@@ -171,11 +171,19 @@ export type CartaoImportado = { identidade: string; assinatura: string; estabele
     bruto_centavos: number | null; liquido_centavos: number | null; mdr_centavos: number | null; antecipacao_centavos: number | null;
     outras_centavos: number | null; taxas_centavos: number | null; nao_discriminada_centavos: number | null;
     bandeira: string; modalidade: string; parcelas: number | null; dados: Record<string, string>; alertas: string[]; revisao: boolean };
+export function prazoDiasUteis(value: string) {
+    // Limita a contagem para não iterar sobre números arbitrários do CSV.
+    const match=/^(ate )?([0-9]{1,4}) dias? (?:util|uteis)$/.exec(normalizar(value));
+    const dias=Number(match?.[2]);
+    return dias ? {dias, ate:!!match?.[1] && dias>1} : null;
+}
+
 // A assinatura legada continua identificando vendas sem ID. Estes dados são
 // comparados separadamente, inclusive para arquivos importados antes do mapeamento.
 export function prazoNormalizado(value: string) {
     const prazo = normalizar(value);
-    if (/^1 dias? uteis$/.test(prazo) || /^1 dias? util$/.test(prazo)) return '1 dia util';
+    const uteis=prazoDiasUteis(prazo);
+    if (uteis) return (uteis.ate?'ate ':'')+uteis.dias+(uteis.dias===1?' dia util':' dias uteis');
     if (/^31 dias? cada parcelas?$/.test(prazo)) return '31 dias cada parcela';
     return prazo === '-' ? '' : prazo;
 }
@@ -187,6 +195,33 @@ export const redeColunas: Record<string, string> = { prazo:'Prazo de recebimento
     liquido: 'valor líquido', mdr: 'valor MDR', antecipacao: 'valor taxa de recebimento automático', taxas: 'valor total das taxas descontadas (MDR+recebimento automático)',
     identificador: 'ID Transação', tid: 'TID', nsu: 'NSU/CV', autorizacao: 'número da autorização (Auto)', estabelecimento: 'número do estabelecimento',
     bandeira: 'bandeira', modalidade: 'modalidade', parcelas: 'número de parcelas', lote: 'resumo de vendas/número do lote', mdr_percentual: 'taxa MDR' };
+export const avisoRateioRede = 'MDR e antecipação estimados pelos percentuais da Rede. Total descontado preservado.';
+
+function percentualRede(texto:string) {
+    const partes=/^(\d{1,3})(?:[,.](\d{1,2}))?\s*%$/.exec(texto);
+    return partes ? Number(partes[1])*100+Number((partes[2]??'').padEnd(2,'0')) : null;
+}
+
+// Calcular depois da assinatura mantém a identidade do arquivo original na reimportação.
+function estimarTaxasRede(c:CartaoImportado) {
+    const total=c.taxas_centavos;
+    if(c.status!=='aprovada' || !total || total<0 || c.mdr_centavos!==0 || c.antecipacao_centavos!==0 ||
+        c.outras_centavos || !c.bruto_centavos || !c.liquido_centavos || c.liquido_centavos<0 ||
+        c.bruto_centavos-c.liquido_centavos!==total || c.nao_discriminada_centavos!==total ||
+        c.alertas.length!==1 || c.alertas[0]!==`Taxas não discriminadas/inconsistentes: ${total} centavos`) return;
+    const campos=Object.fromEntries(Object.entries(c.dados).map(([k,v])=>[normalizar(k),v]));
+    const mdr=percentualRede(campos['taxa mdr']);
+    const antecipacao=percentualRede(campos['taxa de recebimento automatico']);
+    if(mdr===null || antecipacao===null) return;
+    const soma=mdr+antecipacao;
+    if(!soma || soma>10000 || Math.round(c.bruto_centavos*soma/10000)!==total) return;
+    c.mdr_centavos=Math.round(total*mdr/soma);
+    c.antecipacao_centavos=total-c.mdr_centavos;
+    c.nao_discriminada_centavos=0;
+    c.alertas=[avisoRateioRede];
+    c.revisao=false;
+}
+
 function dataRede(value: string) {
     const partes = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?=$|[ T])/.exec(value);
     const iso = partes ? `${partes[3]}-${partes[2].padStart(2, '0')}-${partes[1].padStart(2, '0')}${value.slice(partes[0].length)}` : value;
@@ -209,6 +244,7 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento, formato?: '
     }
     const linhas: number[] = [];
     let negadas = 0;
+    let canceladas = 0;
     const cartoes = csv.rows.flatMap((raw, i): CartaoImportado[] => {
         const row = Object.fromEntries(Object.entries(raw).map(([k, v]) => [normalizar(k), v]));
         const field = (key: string) => {
@@ -240,10 +276,16 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento, formato?: '
         if (!estabelecimento) return fail(`Linha ${i + 2}: mapeie o estabelecimento`);
         const bruto = amount('atualizado') ?? amount('bruto'), liquido = amount('liquido'), mdr = amount('mdr'), antecipacao = amount('antecipacao'), outras = amount('outras');
         const total = amount('taxas'); const alertas: string[] = [];
+        const prazoCancelado = prazoNormalizado(field('prazo')) === 'cancelado';
+        if (status !== 'chargeback' && (status === 'cancelada' || prazoCancelado) &&
+            bruto === 0 && [liquido, mdr, antecipacao, outras, total].every(v => v === null || v === 0)) {
+            canceladas++;
+            return [];
+        }
         const componentes = mdr === null && antecipacao === null && outras === null ? null : (mdr ?? 0) + (antecipacao ?? 0) + (outras ?? 0);
         const taxas = total ?? componentes;
         const naoDiscriminada = total !== null ? total - (componentes ?? 0) : null;
-        if (status === 'aprovada' && prazoNormalizado(field('prazo')) === 'cancelado')
+        if (status === 'aprovada' && prazoCancelado)
             alertas.push('Prazo cancelado em venda aprovada. Confira o status com a adquirente.');
         if (naoDiscriminada) alertas.push(`Taxas não discriminadas/inconsistentes: ${naoDiscriminada} centavos`);
         if (bruto !== null && liquido !== null && taxas !== null && bruto - taxas !== liquido) alertas.push(`Líquido divergente em ${bruto - taxas - liquido} centavos`);
@@ -262,6 +304,11 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento, formato?: '
             dados: raw, alertas, revisao: alertas.length > 0 || (liquido ?? 0) < 0 || (taxas ?? 0) < 0 }];
     });
     const alertas = ['Sem contrato configurado, a coerência matemática não comprova a taxa contratual. Datas estimadas não comprovam o repasse.'];
+    if(formato==='rede') {
+        for(const cartao of cartoes) estimarTaxasRede(cartao);
+        if(cartoes.some(c=>c.alertas.includes(avisoRateioRede))) alertas.push(avisoRateioRede);
+    }
+    if (canceladas) alertas.unshift(canceladas === 1 ? '1 venda cancelada sem impacto financeiro será ignorada.' : `${canceladas} vendas canceladas sem impacto financeiro serão ignoradas.`);
     if (negadas) alertas.unshift(negadas === 1 ? '1 venda negada será ignorada.' : `${negadas} vendas negadas serão ignoradas.`);
     return { cartoes, linhas, metadados: { mapeamento: mapping, colunas: csv.headers }, alertas };
 }

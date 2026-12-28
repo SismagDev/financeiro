@@ -45,9 +45,13 @@ export function analisarConjunto(resultado: Record<string,SugestaoCartao[]>, fim
                 escolha.forEach((s,j)=>viaveis[j].add(s));
                 return;
             }
+            // Com os depósitos mais restritos primeiro, combinações que gastam
+            // saldo já reservado neste caminho não consomem o limite de alternativas.
+            let alternativas=0;
             for (const s of opcoes[i]) {
                 if (limitada) return;
                 if (s.cartoes.some(c=>(usado.get(c.id)??0)+c.disponivel>(c.saldo??c.disponivel))) continue;
+                if (++alternativas>128 || performance.now()>fim) { limitada=true; return; }
                 for (const c of s.cartoes) usado.set(c.id,(usado.get(c.id)??0)+c.disponivel);
                 escolha[i]=s;
                 buscar(i+1,quantidade+1,total+s.pontos);
@@ -58,6 +62,12 @@ export function analisarConjunto(resultado: Record<string,SugestaoCartao[]>, fim
         }
         buscar(0,0,0);
         opcoes.forEach((list,i)=>{
+            // Só ocultar combinações descartadas se provamos que todos os
+            // depósitos deste componente podem ser atendidos simultaneamente.
+            if (!limitada && maximo===ids.length && list.length>viaveis[i].size) {
+                const restantes=list.filter(s=>viaveis[i].has(s));
+                list.splice(0,list.length,...restantes);
+            }
             const melhor=melhores[i];
             if (!limitada && melhor) list.unshift(...list.splice(list.indexOf(melhor),1));
             for (const s of list) {

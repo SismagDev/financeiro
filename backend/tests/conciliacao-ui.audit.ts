@@ -51,6 +51,19 @@ async function run(){
      return route.fulfill({json:{registros,previa_hash:'a'.repeat(64),novos:count('novo'),existentes:count('existente'),conflitos:count('ambiguo'),alertas:[],metadados:{},arquivo_existente:false}});
     }
     if(r.method()!=='GET'){const body=r.postDataJSON();writes.push({path:p,company,body});if(p==='/conciliacao/vinculos'){if(body.alocacoes.some((a:{cartao_id?:string})=>a.cartao_id))cardLinked=true;else body.alocacoes.forEach((a:{movimento_id:string})=>linked.add(a.movimento_id));}return route.fulfill({json:{quantidade:1}});}
+    if(u.searchParams.get('modo')==='cartoes'&&u.searchParams.get('de')==='2026-11-01'&&['/conciliacao/','/conciliacao/cartoes'].includes(p)){
+     const pagina=Number(u.searchParams.get('pagina')||'1'),inicio=(pagina-1)*50;
+     const fixtures=Array.from({length:55},(_,i)=>({...cardCandidates[0],data:'2026-11-01',id:'busca-cartao-'+i,estabelecimento:'venda-busca-'+i}));
+     if(p==='/conciliacao/cartoes'){
+      const busca=u.searchParams.get('busca_recebiveis')||'';
+      return route.fulfill({json:fixtures.filter(c=>c.estabelecimento.includes(busca)).slice(inicio,inicio+50)
+       .map(c=>({...c,status:'aprovada',liquido_centavos:'5800',bruto_centavos:'6000',alocado:'0',revisao:false,alertas:[],situacao:'Aguardando depósito'}))});
+     }
+     const busca=u.searchParams.get('busca_extrato')||'';
+     const movimentos=fixtures.map((c,i)=>({id:c.id,banco_id:banks[0],data:c.data,descricao:'Repasse de busca '+i,valor_centavos:'5800',disponivel:'5800',revisao:false}))
+      .filter(m=>m.descricao.includes(busca));
+     return route.fulfill({json:{filtros_cartoes:cardFilters,movimentos:movimentos.slice(inicio,inicio+50),financeiros:[],sugestoes:{},sugestoes_cartoes:{},indicadores:{total:movimentos.length,conciliados:0,pendentes:movimentos.length,pendente_centavos:'0',revisao:0}}});
+    }
     if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[otherCard,cardCandidates[0]].filter(c=>
      (['modalidade','bandeira','estabelecimento'] as const).every(field=>!u.searchParams.has(field)||u.searchParams.get(field)===c[field])
     ).map((c,i)=>({...c,status:'aprovada',bruto_centavos:i?'4000':'6000',liquido_centavos:String(c.disponivel),mdr_centavos:i?'100':'200',antecipacao_centavos:null,taxas_centavos:i?'100':'200',taxas_contabilizadas:'0',alocado:'0',revisao:false,alertas:[],situacao:'Aguardando depósito',conferencia_contratual:'Não verificada',dados:{ID:c.id}}))});
@@ -66,6 +79,16 @@ async function run(){
     ]}});
     if(p==='/conciliacao/'&&u.searchParams.get('modo')==='cartoes')return route.fulfill({json:{filtros_cartoes:cardFilters,movimentos:cardLinked||company===companies[1]?[]:[{id:cardMovement,empresa_id:companies[0],banco_id:banks[0],descricao:'Crédito recebido',data:'2026-10-12',valor_centavos:'9700',disponivel:'9700',revisao:false,bruto:{FITID:'repasse'},ignorado_motivo:null}],financeiros:[],sugestoes:{},sugestoes_cartoes:{[cardMovement]:[{id:cardIds.join(','),cartoes:cardCandidates,valor_centavos:9700,pontos:80,confianca:'Possível correspondência',motivos:['Mesmo banco e líquido agrupado','Histórico não identifica a adquirente'],busca_limitada:false}]},indicadores:{total:1,conciliados:cardLinked?1:0,pendentes:cardLinked?0:1,pendente_centavos:cardLinked?'0':'9700',revisao:0}}});
     if(p==='/conciliacao/'){
+     if(u.searchParams.get('financeiro_tipo')==='pagar'){
+      const pagina=Number(u.searchParams.get('pagina')||'1');
+      const extrato=u.searchParams.get('busca_extrato')||'', financeiro=u.searchParams.get('busca_financeiro')||'';
+      const items=Array.from({length:55},(_,i)=>({
+       id:'busca-'+i,banco_id:banks[0],data:'2026-10-10',valor_centavos:'-5000',disponivel:'5000',revisao:false,bruto:{},ignorado_motivo:null,
+      }));
+      const movimentos=items.map((m,i)=>({...m,descricao:'Movimento de busca '+i})).filter(m=>m.descricao.includes(extrato));
+      const financeiros=items.map((m,i)=>({...m,descricao:'Conta de busca '+i,tipo:'pagar',origem:'movimentacoes',vencimento:m.data,forma_pagamento:'Pix'})).filter(f=>f.descricao.includes(financeiro));
+      return route.fulfill({json:{movimentos:movimentos.slice((pagina-1)*50,pagina*50),financeiros:financeiros.slice((pagina-1)*50,pagina*50),sugestoes:{},indicadores:{total:movimentos.length,conciliados:0,pendentes:movimentos.length,pendente_centavos:'0',revisao:0}}});
+     }
      const rows=[{id:movement,record:settlement,descricao:'Gasolina',paid:'Gasolina paga'},{id:nextMovement,record:nextSettlement,descricao:'Material',paid:'Material pago'}].filter(m=>!linked.has(m.id)&&company!==companies[1]);
      return route.fulfill({json:{movimentos:rows.map(m=>({id:m.id,banco_id:banks[0],descricao:m.descricao,data:'2026-10-10',valor_centavos:'-5000',disponivel:'5000',revisao:false,bruto:{},ignorado_motivo:null})),financeiros:[],sugestoes:Object.fromEntries(rows.map(m=>[m.id,[{id:m.record,origem:'movimentacoes',pontos:100,confianca:'Alta confiança',motivos:['Mesmo banco e valor'],registro:{id:m.record,origem:'movimentacoes',descricao:m.paid,data:'2026-10-10',vencimento:'2026-10-10',tipo:'pagar',valor_centavos:'5000',disponivel:'5000',banco_id:banks[0],forma_pagamento:'Pix'}}]])),indicadores:{total:2,conciliados:linked.size,pendentes:rows.length,pendente_centavos:String(rows.length*5000),revisao:0}}});
     }
@@ -96,8 +119,35 @@ async function run(){
   const filters=page.getByRole('group',{name:'Filtros da conciliação'});
   const filtersBelowMovement=()=>filters.evaluate(element=>element.previousElementSibling?.textContent?.includes('Selecione um movimento do extrato.'));
   assert.ok(await filtersBelowMovement());
-  assert.equal(await filters.getByLabel('Buscar descrição ou valor').count(),1);
+  assert.equal(await filters.getByLabel('Buscar descrição ou valor').count(),0);
   assert.equal(await filters.getByLabel('Situação').count(),1);
+  const searchStatement=page.getByRole('searchbox',{name:'Buscar no extrato'}),searchFinancial=page.getByRole('searchbox',{name:'Buscar no Financeiro'});
+  await filters.getByLabel('Tipo').selectOption('pagar');
+  await page.getByText('Movimento de busca 0',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Conta de busca 54',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Próxima',exact:true}).click();
+  await page.getByText('Movimento de busca 52',{exact:true}).waitFor();
+  await searchStatement.fill('Movimento de busca 52');
+  await searchFinancial.fill('Conta de busca 54');
+  await page.getByText('Conta de busca 54',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Movimento de busca 52',{exact:true}).count(),1);
+  assert.equal(await page.getByText('Movimento de busca 53',{exact:true}).count(),0);
+  await page.getByText('Página 1 · Até 50 registros por lista',{exact:true}).waitFor();
+  assert.equal(await filters.getByLabel('Tipo').inputValue(),'pagar');
+  await searchStatement.fill('');
+  await page.getByText('Movimento de busca 0',{exact:true}).waitFor();
+  assert.equal(await searchFinancial.inputValue(),'Conta de busca 54');
+  await page.getByRole('button',{name:'Próxima',exact:true}).click();
+  await page.getByText('Movimento de busca 52',{exact:true}).waitFor();
+  await searchFinancial.fill('');
+  await page.getByText('Conta de busca 0',{exact:true}).waitFor();
+  await page.getByText('Página 1 · Até 50 registros por lista',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  for(const searchbox of [searchStatement,searchFinancial]){
+   assert.ok(await searchbox.evaluate(input=>{const box=input.getBoundingClientRect();return box.left>=0&&box.right<=window.innerWidth&&box.height<=44;}));
+  }
+  await page.setViewportSize({width:1440,height:1000});
+  await filters.getByLabel('Tipo').selectOption('');
   await page.getByText('Alterar período dos registros',{exact:true}).click();
   await page.getByLabel('Registros de',{exact:true}).fill('2018-01-01');
   const financialRequest=page.waitForRequest(r=>new URL(r.url()).searchParams.get('financeiro_periodo')==='personalizado');
@@ -110,7 +160,7 @@ async function run(){
   await page.getByRole('button',{name:'Voltar ao período automático',exact:true}).click();
   await page.getByText('Período automático',{exact:true}).waitFor();
   assert.equal(await page.locator('.recon-columns>section').first().getByText('Original',{exact:true}).count(),0,'movimentos não exibem o botão Original');
-  await page.getByText('Possíveis vínculos primeiro · pontos decrescentes · data como desempate',{exact:true}).waitFor();
+  await page.getByText('Movimentações mais recentes primeiro',{exact:true}).waitFor();
   async function checkScoreHelp(title:string){
    const help=page.getByRole('button',{name:'Ajuda: como são calculados os pontos?',exact:true});
    const content=page.locator(`[id="${await help.getAttribute('aria-controls')}"]`);
@@ -185,7 +235,31 @@ async function run(){
   await page.getByRole('heading',{name:'Recebíveis das adquirentes'}).waitFor();
   assert.ok(await filtersBelowMovement());
   assert.equal(await filters.getByLabel(/Buscar|Situação/).count(),0);
-  assert.deepEqual(await filters.getByLabel('Modalidade',{exact:true}).locator('option').allTextContents(),['Todas','Crédito','Débito']);
+  const mostrar=page.getByRole('checkbox',{name:'Mostrar conciliados',exact:true});
+  assert.equal(await mostrar.isChecked(),false);
+  for(const marcado of [true,false]) {
+   const consulta=page.waitForRequest(r=>new URL(r.url()).pathname==='/conciliacao/cartoes');
+   await mostrar.setChecked(marcado);
+   assert.equal(new URL((await consulta).url()).searchParams.get('status'),marcado?'todos':'pendentes');
+  }
+  const datas=filters.locator('input[type=date]');
+  const consultas:string[]=[];
+  const registrar=(r:{url():string})=>{
+   const url=new URL(r.url());
+   if(url.pathname==='/conciliacao/'&&url.searchParams.has('de')) consultas.push(url.searchParams.get('ate')??'');
+  };
+  page.on('request',registrar);
+  const periodo=page.waitForResponse(r=>new URL(r.url()).pathname==='/conciliacao/'&&new URL(r.url()).searchParams.get('ate')==='2026-10-20');
+  await datas.first().fill('2026-10-19');
+  await datas.first().fill('2026-10-20');
+  await datas.last().fill('2026-10-20');
+  await periodo;
+  page.off('request',registrar);
+  assert.deepEqual(consultas,['2026-10-20'],'datas digitadas em sequência geram uma única consulta');
+  await datas.first().fill('');
+  await datas.last().fill('');
+  await page.getByRole('heading',{name:'Recebíveis das adquirentes'}).waitFor();
+  assert.deepEqual(await filters.getByLabel('Modalidade',{exact:true}).locator('option').allTextContents(),['Todas','Crédito sem juros','Crédito com juros','Débito']);
   for(const [label,value] of [['Modalidade','débito'],['Bandeira','Visa'],['Estabelecimento','loja-rede']]){
    await filters.getByLabel(label,{exact:true}).selectOption(value);
   }
@@ -197,6 +271,43 @@ async function run(){
   await filters.getByLabel('Estabelecimento',{exact:true}).selectOption('');
   await filters.getByLabel('Bandeira',{exact:true}).selectOption('');
   await filters.getByLabel('Modalidade',{exact:true}).selectOption('');
+  await page.getByText('Rede · outro-estabelecimento',{exact:true}).first().waitFor();
+  const cardStatement=page.getByRole('searchbox',{name:'Buscar no extrato'}),receivables=page.getByRole('searchbox',{name:'Buscar nos recebíveis'});
+  await filters.getByLabel('Bandeira',{exact:true}).selectOption('Visa');
+  await datas.first().fill('2026-11-01');
+  await page.getByText('Repasse de busca 0',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Rede · venda-busca-54',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Próxima',exact:true}).click();
+  await page.getByText('Repasse de busca 52',{exact:true}).waitFor();
+  const searchedCards=page.waitForRequest(r=>{
+   const url=new URL(r.url());
+   return url.pathname==='/conciliacao/cartoes'&&url.searchParams.get('busca_recebiveis')==='venda-busca-54';
+  });
+  await cardStatement.fill('Repasse de busca 52');
+  await receivables.fill('venda-busca-54');
+  const searchedParams=new URL((await searchedCards).url()).searchParams;
+  assert.equal(searchedParams.get('pagina'),'1');
+  assert.equal(searchedParams.get('bandeira'),'Visa');
+  assert.equal(searchedParams.get('de'),'2026-11-01');
+  assert.equal(searchedParams.get('busca_extrato'),null);
+  await page.getByText('Rede · venda-busca-54',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Repasse de busca 52',{exact:true}).count(),1);
+  assert.equal(await page.getByText('Repasse de busca 53',{exact:true}).count(),0);
+  await cardStatement.fill('');
+  await page.getByText('Repasse de busca 0',{exact:true}).waitFor();
+  assert.equal(await receivables.inputValue(),'venda-busca-54');
+  await page.getByRole('button',{name:'Próxima',exact:true}).click();
+  await page.getByText('Repasse de busca 52',{exact:true}).waitFor();
+  await receivables.fill('');
+  await page.getByText('Rede · venda-busca-0',{exact:true}).waitFor();
+  await page.getByText('Página 1 · Até 50 registros por lista',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  for(const searchbox of [cardStatement,receivables]){
+   assert.ok(await searchbox.evaluate(input=>{const box=input.getBoundingClientRect();return box.left>=0&&box.right<=window.innerWidth&&box.height<=44;}));
+  }
+  await page.setViewportSize({width:1440,height:1000});
+  await datas.first().fill('');
+  await filters.getByLabel('Bandeira',{exact:true}).selectOption('');
   await page.getByText('Rede · outro-estabelecimento',{exact:true}).first().waitFor();
   const cardHelp=page.getByRole('button',{name:'Ajuda: Recebíveis das adquirentes',exact:true});
   await cardHelp.click();

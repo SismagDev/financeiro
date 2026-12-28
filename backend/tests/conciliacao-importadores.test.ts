@@ -146,6 +146,17 @@ test('Rede: datas ausentes ou inválidas identificam o problema sem descartar a 
  assert.throws(()=>importarCartoes(Buffer.from('Data do repasse;Número do estabelecimento\n08/11/2026;1'),mapping,'rede'),/Coluna de data da venda não encontrada/);
 });
 
+test('Rede: ignora cancelamentos zerados, preserva prazo vazio, chargeback e valores financeiros',()=>{
+ const csv=['data da venda;status da venda;Prazo de recebimento;valor da venda atualizado;valor líquido;valor MDR;número do estabelecimento',
+  ...['desfeita;Cancelado;0;-;0','estornada;CANCELADO;0;;0','cancelada;;0;;0',
+      'desfeita;;0;;0','desfeita;-;0;;0','chargeback;Cancelado;0;;0','estornada;Cancelado;0;-10;0',
+      'desfeita;Cancelado;0;;1','desfeita;Cancelado;;;0','aprovada;;10;10;0'].map(v=>'08/01/2026;'+v+';75443708')].join('\n');
+ const r=importarCartoes(Buffer.from(csv),{decimal:',',data_formato:'br',colunas:redeColunas},'rede');
+ assert.deepEqual(r.linhas,[4,5,6,7,8,9,10]);
+ assert.match(r.alertas[0],/3 vendas canceladas/);
+ assert.equal(r.cartoes[0].status,'revisao');
+ assert.equal(r.cartoes[6].status,'aprovada');
+});
 test('Rede e CSV mapeado: conflito entre aprovação e prazo cancelado exige revisão e preserva o original',()=>{
  for(const formato of ['rede',undefined] as const){
   const colunas=formato?redeColunas:{data:'data',status:'status',estabelecimento:'loja',prazo:'prazo',identificador:'id',bruto:'bruto',liquido:'liquido',mdr:'mdr'};
@@ -155,5 +166,101 @@ test('Rede e CSV mapeado: conflito entre aprovação e prazo cancelado exige rev
   assert.equal(cartoes.length,1);
   assert.equal(cartoes[0].dados[colunas.prazo],'CANCELADO');
   assert.ok(cartoes[0].revisao&&cartoes[0].alertas.some(a=>a.includes('cancelado')));
+ }
+});
+
+test('Rede: rateia apenas taxas zeradas com retenção e percentuais comprovados, sem mudar a assinatura',()=>{
+ const cabecalho=['data','status','estabelecimento','identificador','bruto','liquido','mdr','antecipacao','taxas','mdr_percentual','prazo']
+    .map(k=>redeColunas[k]).concat('taxa de recebimento automático').join(';');
+ const parse=(linha:string,rede=true)=>importarCartoes(Buffer.from(cabecalho+'\n20/10/2026;aprovada;85138355;'+linha),
+    {delimitador:';',decimal:',',data_formato:'br',colunas:redeColunas},rede?'rede':undefined).cartoes[0];
+ const original='id1;45,00;43,53;0,00;0,00;1,47;2,17%;1 dias úteis;1,09%';
+ const c=parse(original);
+ assert.equal(c.assinatura,parse(original,false).assinatura);
+ assert.equal(c.revisao,false);
+ assert.equal(c.dados['valor MDR'],'0,00');
+ assert.match(c.alertas[0],/estimados/);
+ assert.deepEqual([c.mdr_centavos,c.antecipacao_centavos,c.nao_discriminada_centavos],[98,49,0]);
+ const segunda=parse('id2;30,00;29,02;0,00;0,00;0,98;2,17%;1 dias úteis;1,09%');
+ assert.deepEqual([segunda.mdr_centavos,segunda.antecipacao_centavos,segunda.revisao],[65,33,false]);
+ for(const linha of [original.replace('43,53','43,52'),original.replace('2,17%',''),original.replace('1,09%','2,09%'),
+     original.replace('1 dias úteis','Cancelado'),original.replace('id1',''),original.replace('0,00','0,10')]) {
+    assert.equal(parse(linha).revisao,true,linha);
+ }
+ assert.equal(parse(original,false).revisao,true);
+});
+
+test('Extrato: nomes de pessoas e empresas, termos genéricos, plurais e repetições',()=>{
+ const base={banco_id:'b',data:'2026-09-10'};
+ const pontos=(descricao:string,historico:string)=>sugerir({...base,descricao:historico,valor_centavos:-500000},
+    [{...base,descricao,id:'1',origem:'movimentacoes',tipo:'pagar',valor_centavos:500000}],3)[0].pontos;
+ const retirada='Retirada Ana dos Santos Lima';
+ assert.equal(pontos(retirada,'PIX ENVIADO ANA DOS SANTOS LIMA 000.000.000-00'),100);
+ assert.equal(pontos(retirada,'PIX ENVIADO BENTO LIMA LIMA 000.000.000-00'),88);
+ assert.equal(pontos(retirada,'PIX ENVIADO JOÃO DOS REIS'),85);
+ assert.equal(pontos('Loja de Material de Construção','PIX ENVIADO RONALDO MATERIAL CONSTRUÇÕES'),95);
+ assert.equal(pontos('Casa das Flores Ltda','PIX ENVIADO CASA FLORES LTDA 00.000.000/0001-00'),100);
+ assert.equal(pontos('Materiais de Construção','PIX ENVIADO MATERIAL CONSTRUCOES'),100);
+ assert.equal(pontos('Pagamento PIX Ltda','PIX ENVIADO PAGAMENTO LTDA'),85);
+});
+
+test('Extrato: boleto com grafia próxima, limites de data e proteção contra coincidências fracas',()=>{
+ const base={banco_id:'b',data:'2026-02-03'};
+ const pontos=(descricao:string,dia='04',historico='BOLETO PAGO JOTA TELECOM JOTA TELECOM DO BRASIL LTDA')=>
+    sugerir({...base,descricao:historico,valor_centavos:-44260},[{...base,id:'1',tipo:'pagar',origem:'movimentacoes',
+        data:'2026-02-'+dia,valor_centavos:44260,descricao}],3)[0]?.pontos;
+ const nome='JOTA TELECON DO BRASIL EIRELI';
+ assert.equal(pontos(nome),95);
+ assert.equal(pontos(nome,'02'),95);
+ assert.equal(pontos(nome,'03'),99);
+ assert.equal(pontos('Jota Telecom do Brasil','03'),100);
+ assert.equal(pontos(nome,'05'),85);
+ assert.equal(pontos(nome,'07'),undefined);
+ assert.equal(pontos('Jota Telecoms Brasil'),95);
+ assert.equal(pontos('Jota Teleco Brasil'),95);
+ assert.equal(pontos('Jota Telefax Brasil'),90);
+ assert.equal(pontos('Rota Telecom Brasil'),90);
+ assert.equal(pontos('Telecon','04','Boleto pago Telecom'),80);
+ assert.equal(pontos('Boleto pago','04'),80);
+});
+
+test('Extrato: documento, grafia, histórico e proteção do lote',()=>{
+ const m={banco_id:'b',valor_centavos:-10000,data:'2026-04-27'};
+ const comparar=(extrato:string,descricao:string,data='2026-04-25',recorrente?:string)=>
+    sugerir({...m,descricao:extrato},[{...m,id:'1',tipo:'pagar',origem:'movimentacoes',data,descricao,valor_centavos:10000}],3,recorrente)[0];
+ const nome='Funcionário Ana Santos Oliveira (CPF: 123.456.789-09)';
+ for(const s of [
+    comparar('PIX ANA SANTOS OLIVIERA 12345678909',nome),
+    comparar('PIX ANA SANTOS OLIVEIRA 12345678909',nome,'2026-04-30'),
+    comparar('PIX CASA TECNOLOGIA 12.345.678/0001-95','Casa Repasse',undefined,'Casa Repasse'),
+    comparar('PIX CASA TECNOLOGIA 12.345.678/0001-95','Casa Tecnologia 12345678000195','2026-04-30'),
+    comparar('PIX ANA SANTOS OLIVIERA','Ana Santos Oliveira')
+ ]) {
+    assert.equal(s.pontos,95);
+    assert.equal(s.manual,false);
+ }
+ assert.equal(comparar('PIX ANA SANTOS OLIVEIRA 98765432100',nome,'2026-04-27',nome).pontos,79);
+ for(const s of [
+    comparar('PIX CASA TECNOLOGIA 12.345.678/0001-95','Casa Repasse'),
+    comparar('PIX BENTO LIMA','Retirada Ana Santos Lima','2026-04-27'),
+    comparar('PIX OUTRA PESSOA','Ana Santos Oliveira'),
+    comparar('PIX ANA SANTOS OLIVEIRA 98765432100',nome),
+    comparar('PIX OUTRA PESSOA 12345678909',nome)
+ ]) assert.equal(s.manual,true);
+});
+
+test('Extrato: nome completo na descrição e primeiro dia útil após a baixa',()=>{
+ const base={banco_id:'b',valor_centavos:162100};
+ const comparar=(data:string,baixa:string,nome='Ana dos Santos Lima',origem='movimentacoes',dias=3)=>
+    sugerir({...base,valor_centavos:-162100,data,descricao:'PIX ENVIADO '+nome},
+        [{...base,id:'1',tipo:'pagar',origem,data:baixa,descricao:'Jovem Aprendiz Ana dos Santos Lima'}],dias)[0];
+ assert.equal(comparar('2026-03-02','2026-02-28').pontos,95);
+ assert.equal(comparar('2026-10-13','2026-10-10').pontos,95); // segunda-feira é feriado
+ assert.equal(comparar('2026-03-03','2026-02-28').pontos,85);
+ assert.equal(comparar('2026-02-28','2026-03-02').pontos,85);
+ assert.equal(comparar('2026-03-02','2026-02-28',undefined,'lancamentos').pontos,85);
+ assert.equal(comparar('2026-03-02','2026-02-28',undefined,undefined,1),undefined);
+ for(const nome of ['Santos Lima','Ana Lima Santos','Ana Santos Lima Costa','Ana Santos Lim']){
+    assert.equal(comparar('2026-03-02','2026-02-28',nome).pontos,90);
  }
 });

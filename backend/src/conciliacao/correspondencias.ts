@@ -1,28 +1,77 @@
 import { analisarConjunto, limitar } from './analise-conjunta';
-import { normalizar, prazoNormalizado } from './importadores';
+import { normalizar, prazoDiasUteis, prazoNormalizado } from './importadores';
 import { bandeirasRedePadrao, type BandeirasRede } from './conciliacao.schemas';
 export type Candidato = { id: string; origem: string; banco_id: string | null; valor_centavos: number; data: string; descricao: string; tipo: string };
-export function ordenarMovimentos<T extends { id: string; data: string | Date }>(movimentos: T[], sugestoes: Record<string, readonly {pontos?:number; confianca?:string}[]>, priorizarNaoAmbiguas = false) {
-    const prioridades = new Map(Object.entries(sugestoes).map(([id,items]) => {
-        const preferidas = priorizarNaoAmbiguas ? items.filter(s => s.confianca !== 'Ambígua') : items;
-        const grupo = preferidas.length ? 2 : items.length ? 1 : 0;
-        const pontos = (preferidas.length ? preferidas : items).reduce((maior,s) => Math.max(maior,s.pontos ?? 0),0);
-        return [id,{grupo,pontos}];
-    }));
-    return [...movimentos].sort((a,b) => (prioridades.get(b.id)?.grupo??0)-(prioridades.get(a.id)?.grupo??0)
-        || (prioridades.get(b.id)?.pontos??0)-(prioridades.get(a.id)?.pontos??0)
-        || new Date(a.data).getTime()-new Date(b.data).getTime() || a.id.localeCompare(b.id));
+const termosGenericos = new Set([
+    'pix','enviado','enviada','recebido','recebida','pagamento','pagto','transferencia','ted','doc',
+    'boleto','pago','paga','retirada','cpf','cnpj','dos','das','para','por','com','ltda','eireli','epp','mei'
+]);
+
+function termosRelevantes(texto:string) {
+    // CPF/CNPJ, códigos numéricos e palavras repetidas não aumentam a pontuação.
+    const termos=normalizar(texto).replace(/\bs\s*\.\s*a\b/g,' ').match(/[a-z0-9]+/g)??[];
+    return new Set(termos.filter(t=>t.length>2 && /[a-z]/.test(t) && !termosGenericos.has(t))
+        .map(t=>t.replace(/coes$/,'cao').replace(/iais$/,'ial')));
 }
-export function sugerir(m: { banco_id: string; valor_centavos: number; data: string; descricao: string }, candidatos: Candidato[], dias: number) {
-    const terms = new Set(normalizar(m.descricao).split(' ').filter(s => s.length > 2));
+
+function documentos(texto:string) {
+    const numeros=texto.match(/\b(?:\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/g)??[];
+    return new Set(numeros.map(n=>n.replace(/\D/g,'')).filter(n=>!/^(\d)\1+$/.test(n)));
+}
+
+// Só admite uma edição ou inversão adjacente no único par divergente.
+function grafiaProxima(a:string,b:string) {
+    if (!/^[a-z]{6,}$/.test(a) || !/^[a-z]{6,}$/.test(b) || Math.abs(a.length-b.length)>1) return false;
+    let i=0;
+    while(i<a.length && a[i]===b[i]) i++;
+    if(a.length===b.length && a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2)) return true;
+    return a.slice(i+Number(a.length>=b.length))===b.slice(i+Number(b.length>=a.length));
+}
+
+export function sugerir(m: { banco_id: string; valor_centavos: number; data: string; descricao: string }, candidatos: Candidato[], dias: number, descricaoRecorrente?:string) {
+    const extrato = termosRelevantes(m.descricao);
+    const docsBanco=documentos(m.descricao);
+    const dataExtrato=Date.parse(m.data.slice(0,10));
+    const nomeExtrato=extrato.size>=3 ? ' '+[...extrato].join(' ')+' ' : null;
     const matches = candidatos.flatMap(c => {
-        const gap = Math.abs(Date.parse(m.data.slice(0,10)) - Date.parse(c.data.slice(0,10))) / 86400000;
+        const gap = Math.abs(dataExtrato - Date.parse(c.data.slice(0,10))) / 86400000;
         if (c.banco_id !== m.banco_id || c.tipo !== (m.valor_centavos > 0 ? 'receber' : 'pagar') || c.valor_centavos !== Math.abs(m.valor_centavos) || gap > dias) return [];
-        const overlap = normalizar(c.descricao).split(' ').some(s => terms.has(s));
-        return [{ id: c.id, origem: c.origem, pontos: 60 + (gap === 0 ? 25 : 10) + (overlap ? 15 : 0), motivos: ['Mesma conta, sentido e valor', gap === 0 ? 'Mesma data' : `${gap} dia(s) de diferença`, ...(overlap ? ['Descrição semelhante'] : [])] }];
+        const financeiro=termosRelevantes(c.descricao);
+        const docsFinanceiro=documentos(c.descricao);
+        const mesmoDocumento=docsBanco.size===1 && docsFinanceiro.size===1 && docsFinanceiro.has([...docsBanco][0]);
+        const conflito=docsBanco.size>1 || docsFinanceiro.size>1 || (docsBanco.size===1 && docsFinanceiro.size===1 && !mesmoDocumento);
+        const comuns=[...financeiro].filter(t=>extrato.has(t)).length;
+        const completa=comuns>0 && comuns===financeiro.size && comuns===extrato.size;
+        const nomeContido=nomeExtrato!==null && comuns===extrato.size && financeiro.size>extrato.size &&
+            (' '+[...financeiro].join(' ')+' ').includes(nomeExtrato);
+        // Com documento coincidente, permita um prefixo de função antes do nome.
+        const nomeFinal=[...financeiro].slice(-extrato.size);
+        const aproximada=comuns>0 && extrato.size===comuns+1 && (
+            (financeiro.size===comuns+1 &&
+             grafiaProxima([...financeiro].find(t=>!extrato.has(t))!,[...extrato].find(t=>!financeiro.has(t))!)) ||
+            (mesmoDocumento && comuns>=2 && financeiro.size>extrato.size &&
+             [...extrato].every((t,i)=>financeiro.has(t)?t===nomeFinal[i]:grafiaProxima(t,nomeFinal[i]))));
+        const bonus=completa||nomeContido||aproximada?15:comuns>=2?10:comuns?3:0;
+        const motivo=aproximada?'Grafia próxima em um termo, demais termos coincidentes':
+            nomeContido?'Nome do extrato contido na descrição financeira':
+            completa?'Todos os termos relevantes coincidem':comuns===1?'Um termo em comum':comuns+' termos em comum';
+        // Em contas abertas, c.data é o vencimento, não a data de uma baixa.
+        const primeiroUtil=gap>1 && c.origem!=='lancamentos' && dataExtrato===proximoDiaUtil(c.data);
+        const pontos=60+(gap===0?25:gap===1||primeiroUtil?20:10)+bonus;
+        const motivoData=gap===0?'Mesma data':primeiroUtil?'Primeiro dia útil após a baixa':`${gap} dia(s) de diferença`;
+        const recorrente=docsBanco.size===1 && comuns>0 && c.descricao===descricaoRecorrente;
+        const nomeForte=completa || nomeContido || aproximada;
+        const manual=conflito || !(nomeForte || recorrente || (mesmoDocumento && comuns>=2 && comuns===extrato.size));
+        const motivos=['Mesma conta, sentido e valor',motivoData,...(bonus?[motivo]:[])];
+        if(conflito) motivos.push('CPF/CNPJ divergente ou ambíguo');
+        else if(mesmoDocumento) motivos.push('Mesmo CPF/CNPJ');
+        else if(recorrente) motivos.push('Histórico consistente de conciliações');
+        if(manual) motivos.push('Identificação insuficiente para o vínculo automático');
+        const total=conflito?Math.min(79,pontos):!manual && (mesmoDocumento || recorrente)?Math.max(95,pontos):pontos;
+        return [{ id:c.id, origem:c.origem, pontos:aproximada?Math.min(99,total):total, manual, motivos }];
     }).sort((a,b) => b.pontos-a.pontos);
     const ambiguous = matches.length > 1;
-    return matches.map(c => ({ ...c, confianca: ambiguous ? 'Ambígua' : c.pontos >= 85 ? 'Alta confiança' : 'Possível correspondência' }));
+    return matches.map(c => ({ ...c, confianca: ambiguous ? 'Ambígua' : !c.manual && c.pontos >= 85 ? 'Alta confiança' : 'Possível correspondência' }));
 }
 
 export type DepositoCartao = { id: string; empresa_id: string; banco_id: string; data: string; descricao: string;
@@ -50,7 +99,7 @@ function sextaDaPaixao(ano: number) {
     return Date.UTC(ano, Math.floor(base / 31) - 1, base % 31 - 1);
 }
 
-function proximoDiaUtil(data: string) {
+function proximoDiaUtil(data: string, quantidade=1) {
     const dia = new Date(data.slice(0,10));
     if (!Number.isFinite(dia.getTime())) return NaN;
     for (;;) {
@@ -58,7 +107,7 @@ function proximoDiaUtil(data: string) {
         const ano = dia.getUTCFullYear(), mesDia = dia.toISOString().slice(5,10);
         if (dia.getUTCDay() === 0 || dia.getUTCDay() === 6 || feriadosFixos.has(mesDia)) continue;
         if ((ano >= 2024 && mesDia === '11-20') || dia.getTime() === sextaDaPaixao(ano)) continue;
-        return dia.getTime();
+        if (--quantidade===0) return dia.getTime();
     }
 }
 
@@ -76,7 +125,8 @@ function acumulado(total:number, n:number, i:number) {
 export function previsao(data:string, prazo:string, parcelas:number|null, total:number, pago:number) {
     if (pago>=total) return null;
     const tipo=prazoNormalizado(prazo);
-    if (tipo==='1 dia util') return new Date(proximoDiaUtil(data)).toISOString().slice(0,10);
+    const uteis=prazoDiasUteis(tipo);
+    if (uteis) return new Date(proximoDiaUtil(data,uteis.dias)).toISOString().slice(0,10);
     if (tipo!=='31 dias cada parcela') return null;
     const n=parcelas||1;
     let i=1;
@@ -89,7 +139,7 @@ function opcoesPrazo(c:RecebivelCandidato, dia:number, util:number, dias:number,
     if (tipo==='cancelado') return [];
     if (tipo!=='31 dias cada parcela') {
         if (c.disponivel>limite) return [];
-        return [{...c,motivo:tipo==='1 dia util'?'Recebimento normal':c.prevista?'Data informada no relatório':'Prazo não identificado'}];
+        return [{...c,motivo:c.prevista?'Data informada no relatório':prazoDiasUteis(tipo)?'Recebimento normal':'Prazo não identificado'}];
     }
     const n=c.parcelas||1, total=c.liquido_centavos??c.disponivel, pago=total-c.disponivel;
     const informada=!!c.prevista && Math.abs(Date.parse(c.prevista.slice(0,10))-dia)<=dias*diaMs;
@@ -130,20 +180,24 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
     // Reutiliza os candidatos por conta e dia ao ordenar um período inteiro antes da paginação.
     const porData = new Map<string,RecebivelCandidato[]>();
     const primeiroDia = new Map<string,number>();
-    const parceladas = new Map<string,RecebivelCandidato[]>();
+    const porIntervalo = new Map<string,RecebivelCandidato[]>();
+    const prazos = new Map<string,{fim:number;ate:boolean}>();
     const fim=performance.now()+350;
     const disputasLimitadas=new Set<string>();
     let incompleta=poolLimitado, composicoes=0, examinados=0;
     for (const c of recebiveis) {
+        if(performance.now()>fim) { incompleta=true; break; }
         const util = proximoDiaUtil(c.data);
         primeiroDia.set(c.id,util);
-        const day = c.prevista ? Date.parse(c.prevista.slice(0,10)) : util;
+        const prazo=c.prevista?null:prazoDiasUteis(c.prazo??'');
+        const day = c.prevista ? Date.parse(c.prevista.slice(0,10)) : prazo && prazo.dias>1 ? proximoDiaUtil(c.data,prazo.dias) : util;
         if (!Number.isFinite(day)) continue;
+        if(prazo) prazos.set(c.id,{fim:day,ate:prazo.ate});
         for (const banco of new Set(c.bancos_destino)) {
-            if(prazoNormalizado(c.prazo??'')==='31 dias cada parcela') {
+            if(prazo?.ate || prazoNormalizado(c.prazo??'')==='31 dias cada parcela') {
                 const chave=JSON.stringify([c.empresa_id,banco]);
-                if(!parceladas.has(chave)) parceladas.set(chave,[]);
-                parceladas.get(chave)!.push(c);
+                if(!porIntervalo.has(chave)) porIntervalo.set(chave,[]);
+                porIntervalo.get(chave)!.push(c);
                 continue;
             }
             const key = JSON.stringify([c.empresa_id,banco,day]);
@@ -174,7 +228,12 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
         const bandeiraRede = sigla ? siglas.get(sigla.toUpperCase()) : undefined;
         const proximos: RecebivelCandidato[] = [];
         for (let delta=-dias;delta<=dias;delta++) proximos.push(...(porData.get(JSON.stringify([m.empresa_id,m.banco_id,day+delta*86400000])) ?? []));
-        proximos.push(...(parceladas.get(JSON.stringify([m.empresa_id,m.banco_id]))??[]));
+        proximos.push(...(porIntervalo.get(JSON.stringify([m.empresa_id,m.banco_id]))??[]));
+        const diaBancario=proximoDiaUtil(new Date(day-diaMs).toISOString())===day;
+        const noPrazo=(c:RecebivelCandidato)=>{
+            const prazo=prazos.get(c.id);
+            return prazo ? day===prazo.fim || (prazo.ate && diaBancario && day<prazo.fim) : primeiroDia.get(c.id)===day;
+        };
         examinados+=proximos.length;
         if (examinados>150000 || composicoes>=4000 || performance.now()>fim) { incompleta=true; break; }
         const elegiveis = proximos.filter(c => {
@@ -186,17 +245,20 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
                 const bandeira = normalizar(c.bandeira ?? '').replace(/[^a-z0-9]/g, '').toUpperCase();
                 if (!bandeiras[bandeiraRede].includes(bandeira)) return false;
             }
-            const base = c.prevista ? Date.parse(c.prevista.slice(0,10)) : primeiroDia.get(c.id)!;
+            const base = c.prevista ? Date.parse(c.prevista.slice(0,10)) : prazos.get(c.id)?.fim ?? primeiroDia.get(c.id)!;
             const gap = (day - base) / 86400000;
             return c.empresa_id === m.empresa_id && c.bancos_destino.includes(m.banco_id) && c.status === 'aprovada' && !c.revisao
                 && Number.isSafeInteger(c.disponivel) && c.disponivel > 0
-                && Number.isFinite(gap) && (prazoNormalizado(c.prazo??'')==='31 dias cada parcela' || (c.prevista ? Math.abs(gap) <= dias : gap >= 0 && gap <= dias));
+                && Number.isFinite(gap) && (prazoNormalizado(c.prazo??'')==='31 dias cada parcela' || (c.prevista ? Math.abs(gap) <= dias : noPrazo(c) || (gap>0 && gap<=dias)));
         }).sort((a,b) => a.id.localeCompare(b.id));
         let limitada=poolLimitado, operacoes=0;
+        // Reserva limitada para alternativas que a análise conjunta pode eliminar
+        // pelo saldo de outros depósitos, antes de contar as 128 opções viáveis.
+        const limiteLocal=Math.min(movimentos.length>1?512:128,4000-composicoes);
         const encontrados=new Map<string,RecebivelCandidato[]>();
         const add=(items:RecebivelCandidato[])=>{
             if (!items.length || items.reduce((sum,c)=>sum+c.disponivel,0)!==m.disponivel) return;
-            if (items.length>100 || encontrados.size>=128) { limitada=true; return; }
+            if (items.length>100 || encontrados.size>=limiteLocal) { limitada=true; return; }
             const id=items.map(c=>c.saldo && c.disponivel!==c.saldo?c.id+':'+c.disponivel:c.id).sort().join(',');
             encontrados.set(id,items.slice());
         };
@@ -214,7 +276,7 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
             gruposBusca.get(key)!.push(opcoes);
             const inteiro=opcoes[opcoes.length-1];
             if(inteiro.disponivel!==c.disponivel) continue;
-            const base=c.prevista?.slice(0,10)??primeiroDia.get(c.id);
+            const base=c.prevista?.slice(0,10)??prazos.get(c.id)?.fim??primeiroDia.get(c.id);
             const keys=[JSON.stringify([key,base,c.bandeira,c.modalidade]),JSON.stringify([key,base])];
             if(c.lote) keys.push(JSON.stringify(['lote',key,c.lote]));
             for(const k of keys) {
@@ -225,25 +287,32 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
         for(const grupo of grupos.values()) add(grupo);
         for(const grupo of gruposBusca.values()) {
             if(grupo.length>18) limitada=true;
-            grupo.sort((a,b)=>(b[0].ajuste??0)-(a[0].ajuste??0)||b[0].disponivel-a[0].disponivel);
+            const pontual=(c:RecebivelCandidato)=>c.prevista ? c.prevista.slice(0,10)===m.data.slice(0,10) : noPrazo(c);
+            grupo.sort((a,b)=>Number(pontual(b[0]))-Number(pontual(a[0])) ||
+                (b[0].ajuste??0)-(a[0].ajuste??0)||b[0].disponivel-a[0].disponivel);
             if(grupo.length>18) grupo.length=18;
-            const resto=Array<number>(grupo.length+1).fill(0);
-            for(let i=grupo.length-1;i>=0;i--) resto[i]=resto[i+1]+grupo[i][grupo[i].length-1].disponivel;
+            // Cada composição é visitada uma única vez, pelo último recebível
+            // incluído. Primeiro encerramos a faixa pontual, depois a tolerância.
+            const soma=[0];
+            for(const opcoes of grupo) soma.push(soma[soma.length-1]+opcoes[opcoes.length-1].disponivel);
             const itens:RecebivelCandidato[]=[];
-            function buscar(i:number,falta:number):void {
-                if(++operacoes>25000 || encontrados.size>=128 || performance.now()>fim) { limitada=true; return; }
+            function buscar(quantidade:number,falta:number):void {
+                if(++operacoes>25000 || encontrados.size>=limiteLocal || performance.now()>fim) { limitada=true; return; }
                 if(!falta) { add(itens); return; }
-                if(resto[i]<falta) return;
-                for(const op of grupo[i]) {
-                    if(op.disponivel>falta) break;
-                    itens.push(op);
-                    buscar(i+1,falta-op.disponivel);
-                    itens.pop();
-                    if(operacoes>25000 || encontrados.size>=128 || performance.now()>fim) { limitada=true; return; }
+                if(soma[quantidade]<falta) return;
+                for(let i=0;i<quantidade;i++) {
+                    if(soma[i+1]<falta) continue;
+                    for(const op of grupo[i]) {
+                        if(op.disponivel>falta) break;
+                        if(soma[i]<falta-op.disponivel) continue;
+                        itens.push(op);
+                        buscar(i,falta-op.disponivel);
+                        itens.pop();
+                        if(operacoes>25000 || encontrados.size>=limiteLocal || performance.now()>fim) { limitada=true; return; }
+                    }
                 }
-                buscar(i+1,falta);
             }
-            buscar(0,m.disponivel);
+            buscar(grupo.length,m.disponivel);
         }
         composicoes+=encontrados.size;
         const matches = [...encontrados.entries()].map(([id,cartoes]): SugestaoCartao => {
@@ -252,15 +321,15 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
             const menciona = normalizar(adquirente).split(/[^a-z0-9]+/).filter(t => t.length >= 3).some(t => texto.includes(t));
             const temPrevisao = cartoes.every(c => !!c.prevista && Math.abs(Date.parse(c.prevista.slice(0,10))-day)<=dias*diaMs);
             const mesmaData = temPrevisao && cartoes.every(c => c.prevista!.slice(0,10) === m.data.slice(0,10));
-            const diaUtil = cartoes.every(c => primeiroDia.get(c.id) === day);
+            const diaUtil = cartoes.every(noPrazo);
             const pontos = 60 + Math.min(...cartoes.map(c=>c.ajuste??0)) + (estabelecimento ? 10 : 0) + (diaUtil ? 10 : 0)
                 + (mesmaData ? 20 : temPrevisao ? 10 : 5) + (menciona ? 15 : 0);
             return { id,cartoes,valor_centavos:m.disponivel,pontos,busca_limitada:limitada,
                 confianca:'Possível correspondência',manual:cartoes.some(c=>c.manual),
-                motivos:[`Mesmo banco de destino e líquido de ${cartoes.length} recebível(is)`,
+                motivos:[`Mesmo banco de destino e líquido de ${cartoes.length} ${cartoes.length===1?'recebível':'recebíveis'}`,
                     ...new Set(cartoes.map(c=>c.motivo!).filter(Boolean)),
                     ...(estabelecimento ? ['Mesmo estabelecimento: ' + estabelecimento] : []),
-                    ...(diaUtil ? ['Crédito no primeiro dia útil após todas as vendas'] : []),
+                    ...(diaUtil ? [cartoes.some(c=>prazos.has(c.id))?'Crédito dentro do prazo em dias úteis':'Crédito no primeiro dia útil após todas as vendas'] : []),
                     ...(bandeiraRede ? [`Bandeira no extrato: ${nomes[bandeiraRede]}`] : []),
                     ...(modalidadeRede ? [`Modalidade no extrato: ${modalidadeRede === 'credito' ? 'Crédito' : 'Débito'}`] : []),
                     mesmaData ? 'Depósito na data prevista' : temPrevisao ? `Previsão dentro da tolerância de ${dias} dia(s)` : 'Sem data prevista no relatório. Confira o prazo.',

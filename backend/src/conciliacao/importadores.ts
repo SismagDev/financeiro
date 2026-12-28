@@ -48,26 +48,54 @@ export function validarConta(bank: ContaBancaria, branch: string, account: strin
     if (!concat && (identificador(branch) !== identificador(bank.agencia) || identificador(account) !== identificador(bank.conta)))
         return fail(`O extrato pertence à agência ${branch || 'não identificada'}, conta ${account || 'não identificada'}, mas a conta selecionada está cadastrada como agência ${bank.agencia}, conta ${bank.conta}. Revise a identificação.`);
 }
-function movimento(fields: Record<string, string>, index: number, fallback: Map<string, number>): MovimentoImportado {
-    const data = dia(fields.DTPOSTED), valor = centavos(fields.TRNAMT);
+function horarioOfx(raw: string, data: string) {
+    let timestamp: string | null = null;
+    const t = raw.match(/^\d{8}(\d{2})(\d{2})(\d{2})(?:\.\d+)?(?:\[([+-]?\d+(?:\.\d+)?)(?::[^\]]*)?\])?$/);
+    if (t) {
+        if (+t[1] > 23 || +t[2] > 59 || +t[3] > 59 || (t[4] && Math.abs(+t[4]) > 14)) return fail('Horário OFX inválido');
+        if (t[4]) timestamp = new Date(Date.parse(`${data}T${t[1]}:${t[2]}:${t[3]}Z`) - Number(t[4]) * 3600000).toISOString();
+    } else if (!/^\d{8}$/.test(raw)) return fail('Data OFX incompleta ou inválida');
+    return timestamp;
+}
+function movimento(fields: Record<string, string>, index: number, fallback: Map<string, number>, valor = centavos(fields.TRNAMT)): MovimentoImportado {
+    const data = dia(fields.DTPOSTED);
     if (valor === 0) return fail(`Movimento ${index}: valor zero`);
     const name = (fields.NAME ?? '').replace(/\s+/g, ' ').trim(), memo = (fields.MEMO ?? '').replace(/\s+/g, ' ').trim();
     const descricao = name && memo && normalizar(name) !== normalizar(memo) ? `${name} — ${memo}` : name || memo;
     if (!descricao) return fail(`Movimento ${index}: descrição ausente`);
     const assinatura = hash(JSON.stringify([data, valor, normalizar(descricao), fields.CHECKNUM ?? '']));
     const occurrence = (fallback.get(assinatura) ?? 0) + 1; fallback.set(assinatura, occurrence);
-    let timestamp: string | null = null;
-    const t = fields.DTPOSTED.match(/^\d{8}(\d{2})(\d{2})(\d{2})(?:\.\d+)?(?:\[([+-]?\d+(?:\.\d+)?)(?::[^\]]*)?\])?$/);
-    if (t) {
-        if (+t[1] > 23 || +t[2] > 59 || +t[3] > 59 || (t[4] && Math.abs(+t[4]) > 14)) return fail('Horário OFX inválido');
-        if (t[4]) timestamp = new Date(Date.parse(`${data}T${t[1]}:${t[2]}:${t[3]}Z`) - Number(t[4]) * 3600000).toISOString();
-    } else if (!/^\d{8}$/.test(fields.DTPOSTED)) return fail('Data OFX incompleta ou inválida');
+    const timestamp = horarioOfx(fields.DTPOSTED, data);
     return { identidade: fields.FITID ? `id:${fields.FITID}` : `sem-id:${assinatura}:${occurrence}`, assinatura, data,
         data_original: fields.DTPOSTED, timestamp_original: timestamp, valor_centavos: valor, descricao,
         name_original: name, memo_original: memo, descricao_normalizada: normalizar(descricao), bruto: fields, revisao: !fields.FITID };
 }
+function valorOfx(raw: string, index: number) {
+    if (!raw) return fail(`Registro ${index} — Campo TRNAMT ausente ou vazio`);
+    let valor: number;
+    try {
+        valor = centavos(raw.replace(/^[+-]?(?=\.\d{1,2}$)/, sign => sign + '0'));
+    } catch (e) {
+        if (!(e instanceof SettlementError)) throw e;
+        return fail(`Registro ${index} — Valor monetário inválido no campo TRNAMT: ${raw}`);
+    }
+    if (!valor) return fail(`Registro ${index} — Valor zero no campo TRNAMT: ${raw}`);
+    return valor;
+}
+function dataOpcionalOfx(raw: string) {
+    if (!raw) return null;
+    try {
+        const data = dia(raw);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) horarioOfx(raw, data);
+        return data;
+    }
+    catch (e) {
+        if (e instanceof SettlementError) return null;
+        throw e;
+    }
+}
 export function importarOfx(buffer: Buffer, bank: ContaBancaria): Extrato {
-    const text = decodificar(buffer);
+    const text = decodificar(buffer).replace(/<LEDGERBAL\s*>[\s\S]*?<\/LEDGERBAL\s*>/gi, '');
     if (!/<OFX[>\s]/i.test(text) || !/<\/OFX\s*>/i.test(text) || !/<\/BANKTRANLIST\s*>/i.test(text)) return fail('OFX incompleto ou estrutura não suportada');
     if ((text.match(/<BANKACCTFROM>/gi) ?? []).length !== 1) return fail('Selecione um OFX com uma única conta bancária');
     const get = (s: string, tag: string) => (s.match(new RegExp(`<${tag}>([^<\\r\\n]*)`, 'i'))?.[1] ?? '').trim()
@@ -76,14 +104,22 @@ export function importarOfx(buffer: Buffer, bank: ContaBancaria): Extrato {
     if(!bankCode) return fail('OFX não informa o código da instituição (BANKID)');
     validarConta(bank, branch, account, bankCode);
     if (get(text, 'CURDEF') !== 'BRL') return fail('Somente extratos em BRL são suportados');
-    const blocks = [...text.matchAll(/<STMTTRN>([\s\S]*?)<\/STMTTRN\s*>/gi)];
-    if (!blocks.length || blocks.length !== (text.match(/<STMTTRN>/gi) ?? []).length) return fail('OFX sem movimentos ou com registros truncados');
+    const lists = [...text.matchAll(/<BANKTRANLIST\s*>([\s\S]*?)<\/BANKTRANLIST\s*>/gi)];
+    if (!lists.length || lists.length !== (text.match(/<BANKTRANLIST\s*>/gi) ?? []).length ||
+        lists.length !== (text.match(/<\/BANKTRANLIST\s*>/gi) ?? []).length) return fail('OFX incompleto ou estrutura não suportada');
+    const blocks = lists.flatMap(([, list]) => {
+        const records = [...list.matchAll(/<STMTTRN>([\s\S]*?)<\/STMTTRN\s*>/gi)];
+        if (records.length !== (list.match(/<STMTTRN>/gi) ?? []).length ||
+            records.length !== (list.match(/<\/STMTTRN\s*>/gi) ?? []).length) return fail('OFX com registros truncados');
+        return records;
+    });
+    if (!blocks.length) return fail('OFX sem movimentos ou com registros truncados');
     if (blocks.length > 20000) return fail('Limite de 20.000 registros por arquivo');
     const fallback = new Map<string, number>(), ids = new Map<string, string>(), alertas: string[] = [];
     const movimentos = blocks.map((block, i) => {
         const fields = Object.fromEntries(['DTPOSTED','DTUSER','TRNTYPE','TRNAMT','FITID','NAME','MEMO','CHECKNUM','REFNUM'].map(tag => [tag, get(block[1], tag)]));
-        if (!fields.DTPOSTED || !fields.TRNAMT) return fail(`Registro ${i + 1} incompleto`);
-        const m = movimento(fields, i + 1, fallback);
+        if (!fields.DTPOSTED) return fail(`Registro ${i + 1} incompleto`);
+        const m = movimento(fields, i + 1, fallback, valorOfx(fields.TRNAMT, i + 1));
         const previous = ids.get(m.identidade);
         if (previous && previous !== m.assinatura) return fail(`FITID ${fields.FITID} repetido com conteúdo divergente`);
         ids.set(m.identidade, m.assinatura);
@@ -91,11 +127,9 @@ export function importarOfx(buffer: Buffer, bank: ContaBancaria): Extrato {
         if ((fields.TRNTYPE === 'DEBIT' && m.valor_centavos > 0) || (fields.TRNTYPE === 'CREDIT' && m.valor_centavos < 0)) alertas.push(`Linha ${i + 1}: TRNTYPE diverge do sinal; valor preservado`);
         return m;
     });
-    const balance = text.match(/<LEDGERBAL>([\s\S]*?)<\/LEDGERBAL>/i)?.[1];
     return { movimentos, alertas, metadados: { banco_codigo: bankCode, agencia: branch, conta: account,
-        inicio: get(text, 'DTSTART') ? dia(get(text, 'DTSTART')) : null, fim: get(text, 'DTEND') ? dia(get(text, 'DTEND')) : null,
-        saldo_final_centavos: balance ? centavos(get(balance, 'BALAMT')) : null,
-        saldo_data: balance ? get(balance, 'DTASOF') : null, saldo_inicial_centavos: null } };
+        inicio: dataOpcionalOfx(get(lists[0][1], 'DTSTART')), fim: dataOpcionalOfx(get(lists[lists.length - 1][1], 'DTEND')),
+        saldo_final_centavos: null, saldo_data: null, saldo_inicial_centavos: null } };
 }
 export type Mapeamento = { delimitador?: string; encoding?: string; cabecalho?: number; decimal?: ',' | '.'; data_formato?: 'iso' | 'br';
     colunas: Record<string, string>; agencia?: string; conta?: string; identificacao_confirmada?: boolean };

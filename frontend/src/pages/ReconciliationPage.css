@@ -118,3 +118,35 @@
 
 .recon-batch-list { max-height: 48vh; overflow-y: auto; }
 .recon-batch-list .recon-row { display: grid; line-height: 1.5; }
+
+.recon-preview { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; font-size: 14px; overflow-wrap: anywhere; }
+.recon-preview :is(h3,p) { margin: 0; }
+.recon-preview .button { max-width: 100%; height: auto; min-height: 38px; padding-block: 8px; white-space: normal; }
+.recon-preview > .button { justify-self: start; }
+.preview-filters button {
+    display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px;
+    border-radius: 7px; border: 1px solid var(--control-border); cursor: pointer;
+    color: var(--ink); background: var(--paper); font: inherit;
+}
+.preview-filters button:hover { background: var(--subtle); }
+.preview-filters button[aria-pressed=true] { background: var(--deep); border-color: var(--deep); color: white; }
+.recon-preview .preview-range { justify-content: space-between; background: var(--accent-soft); color: var(--deep); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.recon-preview .table-wrap { min-width: 0; margin-top: 0; }
+.recon-preview .data-table tbody td { height: auto; padding-block: 8px; }
+.recon-preview .data-table { width: 100%; min-width: 0; table-layout: fixed; }
+.recon-preview .data-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+.recon-preview .data-table th:first-child { width: 72px; }
+.recon-preview .data-table th:nth-child(2) { width: 265px; }
+.recon-preview .data-table select { display: block; margin-top: 4px; width: 100%; }
+.preview-confirm { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+.preview-confirm p { color: var(--warning); }
+@media (max-width: 650px) {
+    .recon-preview { padding: 10px; }
+    .recon-preview .data-table, .recon-preview tbody { display: block; }
+    .recon-preview thead { display: none; }
+    .recon-preview .data-table tr { display: grid; grid-template-columns: minmax(0,1fr); padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .recon-preview .data-table tbody td { padding: 4px; border: 0; }
+    .recon-preview td:first-child::before { content: 'Linha '; }
+    .recon-preview .button, .recon-preview .data-table select { width: 100%; min-height: 44px; }
+    .preview-filters button { flex: auto; justify-content: center; min-height: 40px; }
+}

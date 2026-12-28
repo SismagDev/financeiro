@@ -1,5 +1,23 @@
 export { ContextHelp as ReconciliationHelp } from "../components/ContextHelp";
 
+export function ImportReviewHelp({category,format}:{category:string;format:string}) {
+    return <>
+        <p><strong>Novo</strong> será importado. <strong>Existente</strong> já foi identificado e não será incluído de novo. Um <strong>conflito</strong> ocorre quando o mesmo identificador aparece com dados de comparação diferentes. O lote não resolve conflitos.</p>
+        {category==='banco'?<>
+            <p>Na mesma empresa e conta, o sistema usa {format==='ofx'?<>o identificador bancário <strong>FITID</strong></>:<>a coluna <strong>Identificador</strong> mapeada no CSV</>}. Sem ele, compara o dia, o valor com sinal, {format==='ofx'?'a descrição formada por NAME e MEMO e o número do cheque (CHECKNUM)':'o histórico e o documento mapeados'}. No texto da descrição, ignora diferenças de maiúsculas, acentos e espaços repetidos.</p>
+            {format==='ofx'&&<p>O saldo (LEDGERBAL) não identifica lançamentos. Uma mudança só no saldo já torna o arquivo diferente.</p>}
+        </>:<>
+            <p>Na mesma empresa, adquirente e estabelecimento, {format==='rede'?'o relatório da Rede usa primeiro ID Transação, depois TID e, na falta dos dois, a data com NSU/CV e número da autorização':'o CSV usa o identificador mapeado, depois o TID, se mapeado, ou a data com NSU e autorização'}.</p>
+            <p>A comparação considera data, estabelecimento, situação da venda, bruto atualizado ou original, líquido, MDR, antecipação, outras taxas, total de taxas, previsão de repasse, lote, bandeira e modalidade. Vendas negadas ficam fora da prévia.</p>
+        </>}
+        <p>Sem identificador estável, a ordem entre ocorrências iguais também conta. Por exemplo, a segunda ocorrência é comparada à segunda, mesmo que esteja em outra linha. Sem correspondência, o registro é novo.</p>
+        <p><strong>Ambíguo</strong> significa que houve correspondência sem identificador estável em um arquivo de conteúdo diferente. Pode ser a mesma operação ou outra igual. Reenviar o arquivo idêntico para a mesma origem não exige essa decisão para registros já reconhecidos.</p>
+        <p>Escolha <strong>É um registro já importado</strong> para não incluí-lo ou <strong>É outro registro legítimo</strong> para importar uma nova ocorrência. Uma escolha incorreta pode omitir ou duplicar um lançamento. <strong>Revisar</strong> devolve a linha às pendências.</p>
+        <p>A marcação em lote considera existentes todos os ambíguos pendentes, inclusive os ocultos por filtros ou em outras páginas. Desfazer preserva escolhas individuais. Atualize a prévia e confira o resumo antes de confirmar.</p>
+    </>;
+}
+
+
 export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boolean; toleranceDays?: number }) {
     return <>
         <p>Use os pontos para decidir quais sugestões revisar primeiro.</p>

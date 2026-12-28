@@ -13,6 +13,7 @@ async function run(){
   const cardFilters={modalidade:['crédito','débito'],bandeira:['Mastercard','Visa'],estabelecimento:['loja-rede','outro-estabelecimento']};
   const linked=new Set<string>();let cardLinked=false,failCardLink=true;const writes:{path:string;company:string|undefined;body:unknown}[]=[],errors:string[]=[];
   let bankChanged=false;
+  let decisions:Record<string,string>={};
   const config={dias_tolerancia:3,tolerancia_centavos:1,confirmar_lote:false,mapeamentos:{},contratos:[],data_inicio_conciliacao:'2017-01-01'};
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(ids=>localStorage.setItem('fluxo-companies:audit',JSON.stringify(ids)),companies);
@@ -41,6 +42,14 @@ async function run(){
      return route.fulfill({status:409,json:{message:'Saldo alterado.'}});
     }
     if(p==='/conciliacao/vinculos'&&r.method()==='POST'&&r.postDataJSON().alocacoes.some((a:{cartao_id?:string})=>a.cartao_id)&&failCardLink){failCardLink=false;return route.fulfill({status:409,json:{message:'Saldo alterado. Confira antes de tentar novamente.'}});}
+    if(p==='/conciliacao/importar'){
+     const body=r.postDataJSON();
+     assert.equal(body.confirmar,false);
+     decisions=body.resolucoes;
+     const registros=Array.from({length:206},(_,i)=>({linha:i+1,status:i===205?'novo':decisions[i+1]??'ambiguo',registro:{descricao:'Teste '+(i+1)}}));
+     const count=(status:string)=>registros.filter(row=>row.status===status).length;
+     return route.fulfill({json:{registros,previa_hash:'a'.repeat(64),novos:count('novo'),existentes:count('existente'),conflitos:count('ambiguo'),alertas:[],metadados:{},arquivo_existente:false}});
+    }
     if(r.method()!=='GET'){const body=r.postDataJSON();writes.push({path:p,company,body});if(p==='/conciliacao/vinculos'){if(body.alocacoes.some((a:{cartao_id?:string})=>a.cartao_id))cardLinked=true;else body.alocacoes.forEach((a:{movimento_id:string})=>linked.add(a.movimento_id));}return route.fulfill({json:{quantidade:1}});}
     if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[otherCard,cardCandidates[0]].filter(c=>
      (['modalidade','bandeira','estabelecimento'] as const).every(field=>!u.searchParams.has(field)||u.searchParams.get(field)===c[field])
@@ -264,6 +273,32 @@ async function run(){
   await attachmentDialog.getByText(/Enviado por usuário indisponível/).waitFor();
   const attachmentText=await attachmentDialog.innerText();
   assert.ok(!attachmentText.includes(attachmentAuthor)&&!attachmentText.includes(missingAuthor),'anexos exibem o nome ou a indicação de usuário indisponível');
+  const action=(name:string)=>attachmentDialog.getByRole('button',{name,exact:true});
+  const decision=(line:number)=>attachmentDialog.getByLabel('Resolver identidade da linha '+line,{exact:true});
+  await attachmentDialog.getByRole('combobox',{name:'Conta do extrato'}).click();
+  await attachmentDialog.locator('[role=option]').first().click();
+  await attachmentDialog.locator('input[type=file]').setInputFiles({name:'teste.ofx',mimeType:'text/plain',buffer:Buffer.from('teste')});
+  await action('Conferir prévia').click();
+  await attachmentDialog.getByText('Exibindo 5 de 206 registros — 201 registros ocultos').waitFor();
+  await decision(1).selectOption('novo');
+  await action('Novos 2').click();
+  await action('Marcar 204 ambíguos como existentes').click();
+  assert.ok(await action('Confirmar importação').isDisabled());
+  await action('Atualizar prévia com decisões').click();
+  await attachmentDialog.getByText(/2 lançamentos serão importados e 204 serão mantidos/).waitFor();
+  assert.equal(Object.keys(decisions).length,205);
+  assert.equal(decisions[1],'novo');
+  assert.equal(decisions[205],'existente');
+  await action('Todos 206').click();
+  await action('Ver mais').click();
+  await action('Próximas linhas').click();
+  await decision(105).selectOption('novo');
+  await action('Desfazer marcação em lote').click();
+  await decision(106).selectOption('existente');
+  await decision(106).selectOption('');
+  await action('Atualizar prévia com decisões').click();
+  await action('Atualizar prévia com decisões').waitFor({state:'hidden'});
+  assert.deepEqual(decisions,{1:'novo',105:'novo'});
   assert.equal(await page.getByRole('dialog').getByLabel('Empresa').count(),0);
   await page.getByRole('button',{name:'Fechar',exact:true}).click();
   linked.clear();

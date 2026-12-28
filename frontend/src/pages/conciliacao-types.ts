@@ -13,7 +13,7 @@ export type Card={id:string;data:string;prevista:string|null;estabelecimento:str
 export type History={id:string;descricao:string;valor_centavos:string;created_at:string;desfeito_em:string|null;motivo:string|null;transferencia_id:string|null};
 export type Attachment={id:string;nome:string;categoria:string;formato:string;created_at:string;arquivado_em:string|null;registros:number;novos:number;existentes:number;banco:string|null;agencia:string|null;conta:string|null;adquirente:string|null;usuario_id:string;usuario_nome?:string|null;metadados:Record<string,unknown>};
 export type Mapping={delimitador?:string;encoding?:string;cabecalho?:number;decimal?:string;data_formato?:string;colunas:Record<string,string>;agencia?:string;conta?:string;identificacao_confirmada?:boolean};
-export type Preview={previa_hash:string;arquivo_existente:boolean;novos:number;existentes:number;conflitos:number;alertas:string[];metadados:Record<string,unknown>;registros:{linha:number;status:string;registro:Record<string,unknown>}[]};
+export type Preview={previa_hash:string;arquivo_existente:boolean;novos:number;existentes:number;conflitos:number;alertas:string[];metadados:Record<string,unknown>;registros:{linha:number;status:'novo'|'existente'|'ambiguo'|'conflito';registro:Record<string,unknown>}[]};
 export type Request=<T>(path:string,body?:object,method?:string)=>Promise<T>;
 export const money=(c:string|number|null|undefined)=>c===null||c===undefined?'Não informado':(Number(c)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 export const date=(s:string|null)=>s?s.slice(0,10).split('-').reverse().join('/'):'Não informada';

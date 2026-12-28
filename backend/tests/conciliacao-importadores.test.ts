@@ -14,6 +14,58 @@ for(const [name,memo,result] of [['','Tarifa Bancária','Tarifa Bancária'],['Pi
 for(const [code,branch,account,fitid] of [['0403','0001','14353511','c6c442cc-7d9d-45cb-925a-cc476418f690'],['0542','0001','123456','987']]) test(`Banco ${code}: agência/conta separados`,()=>{
     const r=importarOfx(Buffer.from(ofx({code,branch,account,fitid,value:'97.00',date:'20261010'})),{agencia:branch,conta:account});assert.equal(r.movimentos[0].identidade,'id:'+fitid);assert.equal(r.movimentos[0].valor_centavos,9700);
 });
+for (const xml of [false,true]) test('OFX ignora LEDGERBAL em ' + (xml ? 'XML' : 'SGML'), () => {
+    const source = ofx({xml});
+    const expected = importarOfx(Buffer.from(source), bank);
+    assert.equal(expected.metadados.saldo_final_centavos, null);
+    assert.equal(expected.metadados.saldo_data, null);
+    for (const amount of ['12.34', '.43', 'ABC', '']) {
+        const ledger = '<LEDGERBAL><BALAMT>' + amount + (xml ? '</BALAMT>' : '') +
+            '<DTASOF>20261103100000[-03:EST]' + (xml ? '</DTASOF>' : '') + '</LEDGERBAL>';
+        assert.deepEqual(importarOfx(Buffer.from(source.replace('</STMTRS>',ledger + '</STMTRS>')), bank), expected);
+    }
+});
+test('OFX aceita frações com sinal sem modificar o campo original nem a assinatura', () => {
+    for (const [value, cents] of [['.43',43],['-.43',-43],['+.43',43],['.4',40],['19.97',1997]] as const) {
+        const m = importarOfx(Buffer.from(ofx({value})), bank).movimentos[0];
+        assert.equal(m.valor_centavos, cents);
+        assert.equal(m.bruto.TRNAMT, value);
+        assert.equal(m.assinatura, importarOfx(Buffer.from(ofx({value:(cents/100).toFixed(2)})),bank).movimentos[0].assinatura);
+    }
+    assert.throws(() => centavos('.43'), /Valor monetário inválido/);
+});
+test('OFX identifica o registro e o TRNAMT inválido', () => {
+    for (const value of ['ABC','.123','-.','+.00','10000000000.00','']) {
+        const block = ofx({value}).match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/)![0];
+        const source = ofx().replace('</BANKTRANLIST>',block + '</BANKTRANLIST>');
+        assert.throws(() => importarOfx(Buffer.from(source),bank), (e: Error) =>
+            e.message.includes('Registro 2') && e.message.includes('TRNAMT') && e.message.includes(value));
+    }
+});
+test('OFX só aceita movimentos completos dentro de BANKTRANLIST', () => {
+    const source = ofx();
+    const outside = '<STMTTRN><TRNAMT>ABC</STMTTRN>';
+    const parse = (s:string) => importarOfx(Buffer.from(s),bank);
+    assert.deepEqual(parse(source.replace('<BANKTRANLIST>',outside+'<BANKTRANLIST>').replace('</OFX>',outside+'</OFX>')),parse(source));
+    assert.throws(() => parse(source.replace('<BANKTRANLIST>','')));
+    assert.throws(() => parse(source.replace('</STMTTRN>','')));
+    assert.throws(() => parse(source.replace('</STMTTRN>','</STMTTRN><STMTTRN>')));
+    assert.throws(() => parse(source.replace('<STMTTRN>','</BANKTRANLIST><STMTTRN>').replace('</BANKTRANLIST></STMTRS>','</STMTRS>')));
+});
+test('OFX trata as datas opcionais de forma independente e exige data válida no lançamento', () => {
+    const parse = (s:string) => importarOfx(Buffer.from(s),bank).metadados;
+    const partial = parse(ofx().replace('20261001','20260230'));
+    assert.equal(partial.inicio,null);
+    assert.equal(partial.fim,'2026-10-31');
+    const missing = parse(ofx().replace('<DTSTART>20261001','').replace('20261031','inválida'));
+    assert.equal(missing.inicio,null);
+    assert.equal(missing.fim,null);
+    const timed = parse(ofx().replace('20261001','20261001120000[-3:BRT]').replace('20261031','20261031250000'));
+    assert.equal(timed.inicio,'2026-10-01');
+    assert.equal(timed.fim,null);
+    assert.throws(() => parse(ofx({date:'20261031250000'})), /Horário OFX inválido/);
+    assert.throws(() => parse(ofx({date:'20260230'})), /Data inválida/);
+});
 test('Windows-1252 recuperado quando UTF-8 é inválido',()=>{
     const bytes=Buffer.from(ofx({memo:'Saída'}),'latin1');assert.equal(importarOfx(bytes,bank).movimentos[0].memo_original,'Saída');
 });

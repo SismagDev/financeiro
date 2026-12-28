@@ -279,6 +279,51 @@ async function run(){
         assert.equal((await service.vincular(e,user,{...pedido,previa:hash(JSON.stringify(novos))})).quantidade,52);
         assert.equal((await previewBank()).length,0);
         assert.equal((await pool.query('SELECT COUNT(*)::int n FROM conciliacao_vinculos WHERE movimento_id=ANY($1::uuid[]) AND desfeito_em IS NULL',[pares.map(p=>p.movimento_id)])).rows[0].n,53);
+        const parcelada=(prazo:string,n=3)=>({categoria:'cartao' as const,adquirente_id:rede.id,formato:'rede' as const,nome:'parcelada.csv',confirmar:false,
+            arquivo:Buffer.from('data da venda;status da venda;valor da venda original;valor líquido;valor MDR;ID Transação;número do estabelecimento;número de parcelas;Prazo de recebimento;bandeira;modalidade\n'+
+                `06/03/2026;aprovada;303,00;300,00;3,00;teste-parcelada;75443708;${n};${prazo};Visa;Crédito`).toString('base64')});
+        const original=parcelada('31  dias cada parcela');
+        const previa=await service.importar(e,user,original);
+        await service.importar(e,user,{...original,confirmar:true,previa_hash:previa.previa_hash});
+        const filtroVenda={...q,busca:'teste-parcelada'};
+        const [venda]=await service.listarCartoes(e,filtroVenda);
+        assert.equal(venda.estimada,'2026-04-06');
+        // Simula metadados de uma venda antiga sem coluna de prazo mapeada.
+        await pool.query("UPDATE conciliacao_anexos SET metadados=metadados #- '{mapeamento,colunas,prazo}' WHERE empresa_id=$1 AND id=$2",[e,venda.anexo_id]);
+        assert.equal((await service.importar(e,user,parcelada('31 DIAS CADA PARCELA'))).existentes,1);
+        assert.equal((await service.importar(e,user,parcelada('1 dia útil'))).conflitos,1);
+        assert.equal((await service.importar(e,user,parcelada('31 dias cada parcela',4))).conflitos,1);
+        for(const [data,valor] of [['20260406','100.00'],['20260507','200.00']]) {
+            const arq={...input,arquivo:Buffer.from(fixtureOfx('parc'+data,valor,'4840273082','RECEBIMENTO REDE VISA CD0075443708')
+                .replace('20261010120000',data+'120000')).toString('base64')};
+            const p=await service.importar(e,user,arq);
+            await service.importar(e,user,{...arq,confirmar:true,previa_hash:p.previa_hash});
+            const dia=data.slice(0,4)+'-'+data.slice(4,6)+'-'+data.slice(6);
+            const consulta={...q,modo:'cartoes' as const,de:dia,ate:dia};
+            const lista=await service.listar(e,consulta);
+            const movimento_id=lista.movimentos[0].id;
+            const item=lista.sugestoes_cartoes[movimento_id][0].cartoes[0];
+            assert.equal(item.id,venda.id);
+            assert.equal(item.disponivel,Number(valor)*100);
+            const vinculo=[{cartao_id:venda.id,movimento_id,valor_centavos:item.disponivel}];
+            await assert.rejects(service.vincular(e,user,[{...vinculo[0],valor_centavos:1}],consulta),/composição/);
+            const tentativas=await Promise.allSettled([service.vincular(e,user,vinculo,consulta),service.vincular(e,user,vinculo,consulta)]);
+            assert.equal(tentativas.filter(t=>t.status==='fulfilled').length,1);
+            if(valor==='100.00') {
+                const [parcial]=await service.listarCartoes(e,filtroVenda);
+                assert.equal(parcial.estimada,'2026-05-07');
+                assert.equal(Number(parcial.taxas_contabilizadas),0);
+            } else {
+                const link=(await service.historico(e,1)).find(h=>h.movimento_id===movimento_id);
+                await service.desfazer(e,user,link.id,'Revisão do depósito');
+                assert.equal((await service.listar(e,consulta)).sugestoes_cartoes[movimento_id][0].cartoes[0].disponivel,20000);
+                await service.vincular(e,user,vinculo);
+            }
+        }
+        const [fechada]=await service.listarCartoes(e,{...filtroVenda,status:'conciliados'});
+        assert.equal(Number(fechada.taxas_contabilizadas),300);
+        assert.equal(Number(fechada.alocado),30000);
+        console.log('OK: prazo legado, reimportação, parcelas, concorrência, estorno e taxa única.');
         console.log('OK: período independente, limites inclusivos, baixa de conta antiga, filtro personalizado e data inicial por empresa.');
         console.log('OK: migration idempotente, várias contas Itaú, prévia/repetição, isolamento, sugestões, concorrência real de importação/alocação, parcialidade, reversão, proteção de baixas/formas, lançamento rápido.');
         console.log('OK: bruto 100 → retenção 3 → repasse 97 → trânsito zero; nenhuma receita duplicada ou saída fictícia; estorno do repasse; depósito físico com disponibilidade; Gestão de Caixa e dashboard.');

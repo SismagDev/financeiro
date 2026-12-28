@@ -32,7 +32,8 @@ export const automaticLinkSchema = z.object({
     previa: z.string().length(64),
 }).strict();
 export const linkSchema = z.union([
-    z.object({ alocacoes: z.array(allocationSchema).min(1).max(100) }).strict(),
+    z.object({ alocacoes: z.array(allocationSchema).min(1).max(100),
+        revisao_cartoes:listSchema.refine(f=>f.modo==='cartoes').optional() }).strict(),
     automaticLinkSchema,
 ]);
 export const quickSchema = z.object({ movimento_id: uuid, lancamento_id: uuid.optional(), descricao: z.string().trim().min(1).max(250),

@@ -1,4 +1,5 @@
-import { normalizar } from './importadores';
+import { analisarConjunto, limitar } from './analise-conjunta';
+import { normalizar, prazoNormalizado } from './importadores';
 import { bandeirasRedePadrao, type BandeirasRede } from './conciliacao.schemas';
 export type Candidato = { id: string; origem: string; banco_id: string | null; valor_centavos: number; data: string; descricao: string; tipo: string };
 export function ordenarMovimentos<T extends { id: string; data: string | Date }>(movimentos: T[], sugestoes: Record<string, readonly {pontos?:number; confianca?:string}[]>, priorizarNaoAmbiguas = false) {
@@ -28,9 +29,11 @@ export type DepositoCartao = { id: string; empresa_id: string; banco_id: string;
     disponivel: number; valor_centavos: number; revisao: boolean; ignorado_motivo: string | null };
 export type RecebivelCandidato = { id: string; empresa_id: string; adquirente_id: string; adquirente: string; bancos_destino: string[];
     estabelecimento: string; data: string; prevista: string | null; bandeira: string | null; modalidade: string | null;
+    prazo?:string; parcelas?:number|null; liquido_centavos?:number; antecipacao_centavos?:number;
+    saldo?:number; motivo?:string; ajuste?:number; manual?:boolean; movimentos_vinculados?:string[];
     lote: string | null; disponivel: number; revisao: boolean; status: string; taxa_nao_discriminada?: boolean };
 export type SugestaoCartao = { id: string; cartoes: RecebivelCandidato[]; valor_centavos: number; pontos: number;
-    confianca: string; motivos: string[]; busca_limitada: boolean };
+    confianca: string; motivos: string[]; busca_limitada: boolean; manual?:boolean };
 
 const feriadosFixos = new Set(['01-01','04-21','05-01','09-07','10-12','11-02','11-15','12-25']);
 
@@ -59,11 +62,65 @@ function proximoDiaUtil(data: string) {
     }
 }
 
+const diaMs=86400000;
+function vencimento(data:string, parcela:number) {
+    const anterior = Date.parse(data.slice(0,10))+(31*parcela-1)*diaMs;
+    return proximoDiaUtil(new Date(anterior).toISOString());
+}
+
+// Os primeiros vencimentos absorvem os centavos restantes. O último
+// recebimento sempre fecha o saldo real, inclusive após alocações manuais.
+function acumulado(total:number, n:number, i:number) {
+    return Math.floor(total/n)*i+Math.min(i,total%n);
+}
+export function previsao(data:string, prazo:string, parcelas:number|null, total:number, pago:number) {
+    if (pago>=total) return null;
+    const tipo=prazoNormalizado(prazo);
+    if (tipo==='1 dia util') return new Date(proximoDiaUtil(data)).toISOString().slice(0,10);
+    if (tipo!=='31 dias cada parcela') return null;
+    const n=parcelas||1;
+    let i=1;
+    while (i<n && acumulado(total,n,i)<=pago) i++;
+    return new Date(vencimento(data,i)).toISOString().slice(0,10);
+}
+
+function opcoesPrazo(c:RecebivelCandidato, dia:number, util:number, dias:number, limite:number) {
+    const tipo=prazoNormalizado(c.prazo??'');
+    if (tipo==='cancelado') return [];
+    if (tipo!=='31 dias cada parcela') {
+        if (c.disponivel>limite) return [];
+        return [{...c,motivo:tipo==='1 dia util'?'Recebimento normal':c.prevista?'Data informada no relatório':'Prazo não identificado'}];
+    }
+    const n=c.parcelas||1, total=c.liquido_centavos??c.disponivel, pago=total-c.disponivel;
+    const informada=!!c.prevista && Math.abs(Date.parse(c.prevista.slice(0,10))-dia)<=dias*diaMs;
+    const antecipada=dia-util<=dias*diaMs;
+    const opcoes:RecebivelCandidato[]=[];
+    let mensal=false;
+    for(let i=1;i<=n;i++) {
+        const valor=acumulado(total,n,i)-pago;
+        if(valor<=0) continue;
+        if(!antecipada && !informada && Math.abs(vencimento(c.data,i)-dia)<=dias*diaMs) mensal=true;
+        if(valor>limite) continue;
+        if(opcoes[opcoes.length-1]?.disponivel!==valor) opcoes.push({...c,disponivel:valor,saldo:c.disponivel});
+    }
+    const fora=!informada&&!antecipada&&!mensal;
+    for(const op of opcoes) {
+        const integral=op.disponivel===c.disponivel;
+        op.manual=fora || (!informada && antecipada && !c.antecipacao_centavos);
+        op.ajuste=informada?0:fora?-35:antecipada?(c.antecipacao_centavos?-1:-15):5;
+        op.motivo=fora?'Recebimento fora da previsão':antecipada&&!informada?
+            'Possível antecipação '+(integral?'integral':'parcial')+(c.antecipacao_centavos?' com taxa informada':' sem taxa informada'):
+            integral&&pago?'Possível liquidação do saldo restante':
+            op===opcoes[0]?'Possível recebimento de parcela':'Possível recebimento de parcelas agrupadas';
+    }
+    return opcoes;
+}
+
 export const codigosModalidadeRede = { credito: '(?:AT0|CD0)[0-9]*', debito: 'DB[0-9]+' };
 const codigoCreditoRede = new RegExp(String.raw`\b${codigosModalidadeRede.credito}\b`, 'i');
 const codigoDebitoRede = new RegExp(String.raw`\b${codigosModalidadeRede.debito}\b`, 'i');
 
-export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: RecebivelCandidato[], dias: number, poolLimitado = false, bandeirasRede: BandeirasRede = bandeirasRedePadrao) {
+export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: RecebivelCandidato[], dias: number, poolLimitado = false, bandeirasRede: BandeirasRede = bandeirasRedePadrao, diagnostico={limitada:false}) {
     const resultado: Record<string, SugestaoCartao[]> = {};
     const bandeiras = {...bandeirasRedePadrao, elo:['ELO']};
     const nomes = {mastercard:'Mastercard', visa:'Visa', elo:'Elo'};
@@ -73,20 +130,40 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
     // Reutiliza os candidatos por conta e dia ao ordenar um período inteiro antes da paginação.
     const porData = new Map<string,RecebivelCandidato[]>();
     const primeiroDia = new Map<string,number>();
+    const parceladas = new Map<string,RecebivelCandidato[]>();
+    const fim=performance.now()+350;
+    const disputasLimitadas=new Set<string>();
+    let incompleta=poolLimitado, composicoes=0, examinados=0;
     for (const c of recebiveis) {
         const util = proximoDiaUtil(c.data);
         primeiroDia.set(c.id,util);
         const day = c.prevista ? Date.parse(c.prevista.slice(0,10)) : util;
         if (!Number.isFinite(day)) continue;
         for (const banco of new Set(c.bancos_destino)) {
+            if(prazoNormalizado(c.prazo??'')==='31 dias cada parcela') {
+                const chave=JSON.stringify([c.empresa_id,banco]);
+                if(!parceladas.has(chave)) parceladas.set(chave,[]);
+                parceladas.get(chave)!.push(c);
+                continue;
+            }
             const key = JSON.stringify([c.empresa_id,banco,day]);
             const group = porData.get(key) ?? []; group.push(c); porData.set(key,group);
         }
     }
+    // Depósitos idênticos podem compartilhar a busca, mas disputam o saldo separadamente.
+    const repetidos = new Map<string,SugestaoCartao[]>();
+    const vinculados=new Set(recebiveis.flatMap(c=>c.movimentos_vinculados??[]));
     for (const m of movimentos) {
         if (m.valor_centavos <= 0 || m.disponivel <= 0 || m.revisao || m.ignorado_motivo) { resultado[m.id] = []; continue; }
         const day = Date.parse(m.data.slice(0, 10));
         const historico = normalizar(m.descricao);
+        const chave=JSON.stringify([m.empresa_id,m.banco_id,day,historico,m.disponivel]);
+        const anteriores=vinculados.has(m.id)?undefined:repetidos.get(chave);
+        if(anteriores && composicoes+anteriores.length<4000 && performance.now()<fim) {
+            resultado[m.id]=anteriores.map(s=>({...s,motivos:s.motivos.slice()}));
+            composicoes+=anteriores.length;
+            continue;
+        }
         const sigla = /^recebimentos? rede[ -]+([a-z0-9]+)\b/.exec(historico)?.[1];
         const modalidadeRede = /\brecebimentos? rede\b/.test(historico)
             ? codigoCreditoRede.test(historico) ? 'credito' : codigoDebitoRede.test(historico) ? 'debito' : undefined
@@ -97,8 +174,11 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
         const bandeiraRede = sigla ? siglas.get(sigla.toUpperCase()) : undefined;
         const proximos: RecebivelCandidato[] = [];
         for (let delta=-dias;delta<=dias;delta++) proximos.push(...(porData.get(JSON.stringify([m.empresa_id,m.banco_id,day+delta*86400000])) ?? []));
+        proximos.push(...(parceladas.get(JSON.stringify([m.empresa_id,m.banco_id]))??[]));
+        examinados+=proximos.length;
+        if (examinados>150000 || composicoes>=4000 || performance.now()>fim) { incompleta=true; break; }
         const elegiveis = proximos.filter(c => {
-            if (!(day >= primeiroDia.get(c.id)!)) return false;
+            if (c.movimentos_vinculados?.includes(m.id) || !(day >= primeiroDia.get(c.id)!)) return false;
             if (estabelecimento && c.estabelecimento.trim().replace(/^0+(?=\d)/,'') !== estabelecimento) return false;
             if ((bandeiraRede || modalidadeRede) && !/\b(?:rede|redecard|erede)\b/.test(normalizar(c.adquirente))) return false;
             if (modalidadeRede && normalizar(c.modalidade ?? '').split(/[^a-z]+/,1)[0] !== modalidadeRede) return false;
@@ -109,107 +189,99 @@ export function sugerirCartoes(movimentos: DepositoCartao[], recebiveis: Recebiv
             const base = c.prevista ? Date.parse(c.prevista.slice(0,10)) : primeiroDia.get(c.id)!;
             const gap = (day - base) / 86400000;
             return c.empresa_id === m.empresa_id && c.bancos_destino.includes(m.banco_id) && c.status === 'aprovada' && !c.revisao
-                && Number.isSafeInteger(c.disponivel) && c.disponivel > 0 && c.disponivel <= m.disponivel
-                && Number.isFinite(gap) && (c.prevista ? Math.abs(gap) <= dias : gap >= 0 && gap <= dias);
+                && Number.isSafeInteger(c.disponivel) && c.disponivel > 0
+                && Number.isFinite(gap) && (prazoNormalizado(c.prazo??'')==='31 dias cada parcela' || (c.prevista ? Math.abs(gap) <= dias : gap >= 0 && gap <= dias));
         }).sort((a,b) => a.id.localeCompare(b.id));
-        const encontrados = new Map<string, RecebivelCandidato[]>();
-        const add = (items: RecebivelCandidato[]) => {
-            if (items.length && items.length <= 100 && items.reduce((sum,c) => sum + c.disponivel, 0) === m.disponivel)
-                encontrados.set(items.map(c => c.id).sort().join(','), items);
+        let limitada=poolLimitado, operacoes=0;
+        const encontrados=new Map<string,RecebivelCandidato[]>();
+        const add=(items:RecebivelCandidato[])=>{
+            if (!items.length || items.reduce((sum,c)=>sum+c.disponivel,0)!==m.disponivel) return;
+            if (items.length>100 || encontrados.size>=128) { limitada=true; return; }
+            const id=items.map(c=>c.saldo && c.disponivel!==c.saldo?c.id+':'+c.disponivel:c.id).sort().join(',');
+            encontrados.set(id,items.slice());
         };
-        const grupos = new Map<string, RecebivelCandidato[]>();
-        const gruposBusca = new Map<string, RecebivelCandidato[]>();
+        const grupos=new Map<string,RecebivelCandidato[]>();
+        const gruposBusca=new Map<string,RecebivelCandidato[][]>();
+        let geradas=0;
         for (const c of elegiveis) {
-            add([c]);
-            const base = c.prevista?.slice(0,10) ?? primeiroDia.get(c.id);
-            const keys = [JSON.stringify([c.adquirente_id,c.estabelecimento,base,c.bandeira,c.modalidade]),
-                JSON.stringify([c.adquirente_id,c.estabelecimento,base])];
-            if (c.lote) keys.push(JSON.stringify(['lote',c.adquirente_id,c.estabelecimento,c.lote]));
-            for (const key of keys) { const group = grupos.get(key) ?? []; group.push(c); grupos.set(key,group); }
-            const key = JSON.stringify([c.adquirente_id,c.estabelecimento]);
-            const group = gruposBusca.get(key) ?? []; group.push(c); gruposBusca.set(key,group);
-        }
-        for (const group of grupos.values()) add(group);
-        // Subconjuntos pequenos permitem repasses agrupados sem uma busca exponencial sem limite.
-        // Preserve duas composições por soma e perfil de datas para detectar empates
-        // sem descartar uma terceira composição com pontuação maior.
-        let limitada = poolLimitado, operacoes = 0;
-        for (const group of gruposBusca.values()) {
-            if (group.length > 18) { limitada = true; continue; }
-            const sums = new Map<string, RecebivelCandidato[][]>([['0:2:true',[[]]]]);
-            busca: for (const c of group) {
-                const previsao = !c.prevista ? 0 : c.prevista.slice(0,10) === m.data.slice(0,10) ? 2 : 1;
-                for (const [key,paths] of [...sums]) {
-                    if (++operacoes > 25000 || sums.size > 12000) { limitada = true; break busca; }
-                    const [soma,perfil,util] = key.split(':');
-                    const next = Number(soma) + c.disponivel;
-                    if (next > m.disponivel) continue;
-                    const combinations = paths.map(path => [...path,c]);
-                    if (next === m.disponivel) { combinations.forEach(add); continue; }
-                    const nextKey = [next,Math.min(Number(perfil),previsao),util === 'true' && primeiroDia.get(c.id) === day].join(':');
-                    sums.set(nextKey,[...(sums.get(nextKey) ?? []),...combinations].slice(0,2));
-                }
+            if(geradas>6000 || performance.now()>fim) { limitada=true; break; }
+            const opcoes=opcoesPrazo(c,day,primeiroDia.get(c.id)!,dias,m.disponivel);
+            if(!opcoes.length) continue;
+            geradas+=opcoes.length;
+            for(const op of opcoes) add([op]);
+            const key=JSON.stringify([c.adquirente_id,c.estabelecimento]);
+            if(!gruposBusca.has(key)) gruposBusca.set(key,[]);
+            gruposBusca.get(key)!.push(opcoes);
+            const inteiro=opcoes[opcoes.length-1];
+            if(inteiro.disponivel!==c.disponivel) continue;
+            const base=c.prevista?.slice(0,10)??primeiroDia.get(c.id);
+            const keys=[JSON.stringify([key,base,c.bandeira,c.modalidade]),JSON.stringify([key,base])];
+            if(c.lote) keys.push(JSON.stringify(['lote',key,c.lote]));
+            for(const k of keys) {
+                if(!grupos.has(k)) grupos.set(k,[]);
+                grupos.get(k)!.push(inteiro);
             }
         }
+        for(const grupo of grupos.values()) add(grupo);
+        for(const grupo of gruposBusca.values()) {
+            if(grupo.length>18) limitada=true;
+            grupo.sort((a,b)=>(b[0].ajuste??0)-(a[0].ajuste??0)||b[0].disponivel-a[0].disponivel);
+            if(grupo.length>18) grupo.length=18;
+            const resto=Array<number>(grupo.length+1).fill(0);
+            for(let i=grupo.length-1;i>=0;i--) resto[i]=resto[i+1]+grupo[i][grupo[i].length-1].disponivel;
+            const itens:RecebivelCandidato[]=[];
+            function buscar(i:number,falta:number):void {
+                if(++operacoes>25000 || encontrados.size>=128 || performance.now()>fim) { limitada=true; return; }
+                if(!falta) { add(itens); return; }
+                if(resto[i]<falta) return;
+                for(const op of grupo[i]) {
+                    if(op.disponivel>falta) break;
+                    itens.push(op);
+                    buscar(i+1,falta-op.disponivel);
+                    itens.pop();
+                    if(operacoes>25000 || encontrados.size>=128 || performance.now()>fim) { limitada=true; return; }
+                }
+                buscar(i+1,falta);
+            }
+            buscar(0,m.disponivel);
+        }
+        composicoes+=encontrados.size;
         const matches = [...encontrados.entries()].map(([id,cartoes]): SugestaoCartao => {
             const adquirente = cartoes[0].adquirente;
             const texto = normalizar(m.descricao).replace(/[^a-z0-9]/g,'');
             const menciona = normalizar(adquirente).split(/[^a-z0-9]+/).filter(t => t.length >= 3).some(t => texto.includes(t));
-            const temPrevisao = cartoes.every(c => !!c.prevista);
+            const temPrevisao = cartoes.every(c => !!c.prevista && Math.abs(Date.parse(c.prevista.slice(0,10))-day)<=dias*diaMs);
             const mesmaData = temPrevisao && cartoes.every(c => c.prevista!.slice(0,10) === m.data.slice(0,10));
             const diaUtil = cartoes.every(c => primeiroDia.get(c.id) === day);
-            const pontos = 60 + (estabelecimento ? 10 : 0) + (diaUtil ? 10 : 0)
+            const pontos = 60 + Math.min(...cartoes.map(c=>c.ajuste??0)) + (estabelecimento ? 10 : 0) + (diaUtil ? 10 : 0)
                 + (mesmaData ? 20 : temPrevisao ? 10 : 5) + (menciona ? 15 : 0);
             return { id,cartoes,valor_centavos:m.disponivel,pontos,busca_limitada:limitada,
-                confianca:'Possível correspondência',
+                confianca:'Possível correspondência',manual:cartoes.some(c=>c.manual),
                 motivos:[`Mesmo banco de destino e líquido de ${cartoes.length} recebível(is)`,
+                    ...new Set(cartoes.map(c=>c.motivo!).filter(Boolean)),
                     ...(estabelecimento ? ['Mesmo estabelecimento: ' + estabelecimento] : []),
                     ...(diaUtil ? ['Crédito no primeiro dia útil após todas as vendas'] : []),
                     ...(bandeiraRede ? [`Bandeira no extrato: ${nomes[bandeiraRede]}`] : []),
                     ...(modalidadeRede ? [`Modalidade no extrato: ${modalidadeRede === 'credito' ? 'Crédito' : 'Débito'}`] : []),
-                    mesmaData ? 'Depósito na data prevista' : temPrevisao ? `Previsão dentro da tolerância de ${dias} dia(s)` : 'Sem data prevista: aproximação pelo primeiro dia útil após a venda; confira o prazo',
+                    mesmaData ? 'Depósito na data prevista' : temPrevisao ? `Previsão dentro da tolerância de ${dias} dia(s)` : 'Sem data prevista no relatório. Confira o prazo.',
                     ...(menciona ? [`Histórico menciona ${adquirente}`] : ['Histórico não identifica a adquirente']),
                     ...(encontrados.size > 1 ? ['Mais de uma combinação fecha o valor do depósito'] : []),
                     ...(limitada ? ['Há muitos candidatos; refine o período ou revise a composição manualmente'] : [])] };
         }).sort((a,b) => b.pontos-a.pontos || a.id.localeCompare(b.id));
-        resultado[m.id] = matches.slice(0,5);
+        // Depois de atingido o limite local nenhuma dessas opções pode entrar no lote.
+        resultado[m.id] = limitada?matches.slice(0,5):matches;
+        if(!vinculados.has(m.id)) repetidos.set(chave,resultado[m.id]);
+        if(limitada) for(const c of elegiveis) disputasLimitadas.add(c.id);
     }
-    // Só as melhores composições de cada crédito concorrem pelos recebíveis.
-    const prioridade = new Map<string,{pontos:number; movimento:string; empate:boolean}>();
-    for (const [movimento,sugestoes] of Object.entries(resultado)) {
-        for (const s of sugestoes) {
-            if (s.pontos < sugestoes[0].pontos) break;
-            for (const c of s.cartoes) {
-                const atual = prioridade.get(c.id);
-                if (!atual || s.pontos > atual.pontos) {
-                    prioridade.set(c.id,{pontos:s.pontos,movimento,empate:false});
-                } else if (s.pontos === atual.pontos && atual.movimento !== movimento) {
-                    atual.empate = true;
-                }
-            }
-        }
+    // Uma busca local incompleta só afeta as vendas que podem disputar o depósito.
+    for(const lista of Object.values(resultado)) for(const s of lista) {
+        if(incompleta || s.cartoes.some(c=>disputasLimitadas.has(c.id))) limitar(s);
     }
-    for (const sugestoes of Object.values(resultado)) {
-        const melhor = sugestoes[0];
-        if (!melhor) continue;
-        if (melhor.pontos === sugestoes[1]?.pontos) {
-            for (const s of sugestoes) {
-                if (s.pontos !== melhor.pontos) break;
-                s.confianca = 'Ambígua';
-                s.motivos.push('Empate na maior pontuação deste depósito');
-            }
-            continue;
-        }
-        const concorrentes = melhor.cartoes.map(c => prioridade.get(c.id)!);
-        if (concorrentes.some(atual => atual.pontos > melhor.pontos)) {
-            melhor.confianca = 'Menor pontuação';
-            melhor.motivos.push('Outro depósito tem pontuação maior para o mesmo recebível');
-        } else if (concorrentes.some(atual => atual.empate)) {
-            melhor.confianca = 'Ambígua';
-            melhor.motivos.push('Outro depósito tem a mesma pontuação para o mesmo recebível');
-        } else if (!melhor.busca_limitada) {
-            melhor.confianca = melhor.pontos >= 90 ? 'Alta confiança' : 'Possível correspondência';
-        }
+    analisarConjunto(resultado,fim);
+    diagnostico.limitada=incompleta || disputasLimitadas.size>0;
+    for(const [id,lista] of Object.entries(resultado)) {
+        if(lista.some(s=>s.busca_limitada)) diagnostico.limitada=true;
+        resultado[id]=lista.slice(0,5);
     }
     return resultado;
 }

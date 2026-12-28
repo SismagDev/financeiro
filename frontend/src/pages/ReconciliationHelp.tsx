@@ -8,7 +8,7 @@ export function ImportReviewHelp({category,format}:{category:string;format:strin
             {format==='ofx'&&<p>O saldo (LEDGERBAL) não identifica lançamentos. Uma mudança só no saldo já torna o arquivo diferente.</p>}
         </>:<>
             <p>Na mesma empresa, adquirente e estabelecimento, {format==='rede'?'o relatório da Rede usa primeiro ID Transação, depois TID e, na falta dos dois, a data com NSU/CV e número da autorização':'o CSV usa o identificador mapeado, depois o TID, se mapeado, ou a data com NSU e autorização'}.</p>
-            <p>A comparação considera data, estabelecimento, situação da venda, bruto atualizado ou original, líquido, MDR, antecipação, outras taxas, total de taxas, previsão de repasse, lote, bandeira e modalidade. Vendas negadas ficam fora da prévia.</p>
+            <p>A comparação considera data, estabelecimento, situação da venda, bruto atualizado ou original, líquido, MDR, antecipação, outras taxas, total de taxas, previsão de repasse, prazo, número de parcelas, lote, bandeira e modalidade. Vendas negadas ficam fora da prévia.</p>
         </>}
         <p>Sem identificador estável, a ordem entre ocorrências iguais também conta. Por exemplo, a segunda ocorrência é comparada à segunda, mesmo que esteja em outra linha. Sem correspondência, o registro é novo.</p>
         <p><strong>Ambíguo</strong> significa que houve correspondência sem identificador estável em um arquivo de conteúdo diferente. Pode ser a mesma operação ou outra igual. Reenviar o arquivo idêntico para a mesma origem não exige essa decisão para registros já reconhecidos.</p>
@@ -25,13 +25,15 @@ export function ReconciliationScoreHelp({ cards, toleranceDays }: { cards: boole
             <h3>Conciliação de cartões · até 115 pontos</h3>
             <ul>
                 <li><strong>60 pontos</strong> se o banco de destino coincide e os líquidos disponíveis de um ou mais recebíveis somam o saldo do depósito.</li>
-                <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem previsão, a tolerância começa no primeiro dia útil após a venda.</li>
+                <li><strong>Data.</strong> +20 se todas as previsões coincidem com o depósito, +10 se ficam dentro da tolerância ou +5 se faltar previsão. Sem previsão, o primeiro dia útil após a venda serve de referência.</li>
                 <li><strong>+10 pontos</strong> pelo mesmo estabelecimento. Números divergentes impedem a sugestão.</li>
                 <li><strong>+10 pontos</strong> se o crédito ocorrer no primeiro dia útil após todas as vendas. Créditos anteriores ficam de fora. Sábados, domingos e feriados nacionais não contam.</li>
                 <li><strong>+15 pontos</strong> se o histórico menciona a adquirente.</li>
             </ul>
             <p>Entram recebíveis aprovados, com saldo e sem revisão pendente. Se a sigla da Rede for reconhecida, a busca fica restrita à bandeira. Ajuste as siglas em <strong>Configurações → Bandeiras da Rede no extrato</strong>.</p>
-            <p><strong>Alta confiança</strong> exige 90 pontos ou mais, maior pontuação única e busca completa. A sugestão fica <strong>ambígua</strong> apenas quando há empate na maior pontuação do depósito ou na disputa pelo mesmo recebível entre depósitos. Com busca limitada, uma sugestão sem ambiguidade fica como possível correspondência.</p>
+            <p>Para o prazo de 31 dias por parcela, contamos 31, 62, 93 dias corridos e assim por diante, adiando vencimentos para o próximo dia útil. É possível receber mais de uma parcela por depósito. Em “Alocar”, informe o valor efetivamente recebido.</p>
+            <p>Sem data informada, uma parcela no prazo ganha 5 pontos. Uma possível antecipação perde 1 ponto com taxa ou 15 sem taxa. Fora da previsão, descontamos 35 pontos. Em grupos, vale o menor ajuste.</p>
+            <p>A análise conjunta prioriza fechar mais depósitos sem exceder os saldos. Os pontos ordenam as alternativas. Se mais de uma composição continuar possível, a sugestão fica <strong>ambígua</strong> e exige revisão. <strong>Alta confiança</strong> exige ao menos 90 pontos, busca completa e uma solução sem disputa pendente. Buscas limitadas ficam fora do lote.</p>
         </> : <>
             <h3>Conciliação bancária · até 100 pontos</h3>
             <ul>

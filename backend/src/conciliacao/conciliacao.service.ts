@@ -4,10 +4,10 @@ import type { PoolClient } from 'pg';
 import { pool } from '../db';
 import { createLaunches } from '../lancamentos/lancamentos.service';
 import { createSettlement, SettlementError } from '../lancamentos/settlement.service';
-import { hash, importarOfx, importarCsvBanco, importarCartoes, redeColunas, normalizar } from './importadores';
+import { hash, importarOfx, importarCsvBanco, importarCartoes, redeColunas, normalizar, prazoNormalizado, prazoOriginal } from './importadores';
 import type { ContaBancaria, MovimentoImportado, CartaoImportado } from './importadores';
 import { bandeirasRedePadrao, settingsSchema, type BandeirasRede, type ImportInput, type ListInput, type automaticLinkSchema, type allocationSchema, type quickSchema, type transferSchema, type feeSchema, type localSchema, type acquirerSchema, type cardReviewSchema } from './conciliacao.schemas';
-import { codigosModalidadeRede, ordenarMovimentos, sugerir, sugerirCartoes, type Candidato, type RecebivelCandidato } from './correspondencias';
+import { previsao, codigosModalidadeRede, ordenarMovimentos, sugerir, sugerirCartoes, type Candidato, type RecebivelCandidato } from './correspondencias';
 import type { z } from 'zod';
 
 const error = (message: string, status = 409): never => { throw new SettlementError(message, status); };
@@ -33,6 +33,14 @@ async function referencia(client: PoolClient, empresa: string, tabela: 'bancos' 
     if (!r.rows[0]) error('Referência não encontrada nesta empresa',404);
     return r.rows[0];
 }
+// Lê também cabeçalhos anteriores ao mapeamento, sem regravar as vendas.
+const anexoCartao = 'JOIN conciliacao_anexos i ON i.empresa_id=c.empresa_id AND i.id=c.anexo_id';
+const prazoSql = `COALESCE(c.dados->>(i.metadados->'mapeamento'->'colunas'->>'prazo'),
+    (SELECT valor FROM jsonb_each_text(c.dados) p(chave,valor)
+     WHERE lower(regexp_replace(trim(chave),'[[:space:]]+',' ','g')) =
+        lower(regexp_replace(trim(COALESCE(i.metadados->'mapeamento'->'colunas'->>'prazo',
+            CASE WHEN i.formato='rede' THEN 'Prazo de recebimento' END)),'[[:space:]]+',' ','g')) LIMIT 1),'')`;
+
 export async function importar(empresa: string, usuario: string, input: ImportInput) {
     return transacao(empresa, async client => {
         const bytes = Buffer.from(input.arquivo,'base64');
@@ -45,16 +53,20 @@ export async function importar(empresa: string, usuario: string, input: ImportIn
         const records = 'movimentos' in parsed ? parsed.movimentos : parsed.cartoes;
         const table = bank ? 'conciliacao_movimentos' : 'conciliacao_cartoes';
         const scopeField = bank ? 'banco_id' : 'adquirente_id', scopeId = input.banco_id ?? input.adquirente_id;
-        const existing = await client.query(`SELECT identidade,assinatura${bank ? '' : ',estabelecimento'} FROM ${table} WHERE empresa_id=$1 AND ${scopeField}=$2 AND identidade=ANY($3::text[])`, [empresa,scopeId,records.map(r=>r.identidade)]);
-        const map = new Map(existing.rows.map(r=>[`${r.estabelecimento ?? ''}:${r.identidade}`,r.assinatura]));
+        const existing = await client.query(`SELECT c.identidade,c.assinatura${bank ? '' : ',c.estabelecimento,c.parcelas,'+prazoSql+' AS prazo'}
+            FROM ${table} c ${bank?'':anexoCartao} WHERE c.empresa_id=$1 AND c.${scopeField}=$2 AND c.identidade=ANY($3::text[])`, [empresa,scopeId,records.map(r=>r.identidade)]);
+        const comparar=(assinatura:string,parcelas?:number|null,prazo='')=>JSON.stringify([assinatura,parcelas,prazoNormalizado(prazo)]);
+        const map = new Map(existing.rows.map(r=>[`${r.estabelecimento ?? ''}:${r.identidade}`,comparar(r.assinatura,r.parcelas,r.prazo)]));
         const seen = new Map<string,string>();
         const sameFile=(await client.query('SELECT 1 FROM conciliacao_anexos WHERE empresa_id=$1 AND hash=$2 AND banco_id IS NOT DISTINCT FROM $3::uuid AND adquirente_id IS NOT DISTINCT FROM $4::uuid',[empresa,fileHash,input.banco_id??null,input.adquirente_id??null])).rowCount;
         const report = records.map((r,index) => {
             const linha = 'linhas' in parsed ? parsed.linhas[index] : index + 1;
             const key = `${'estabelecimento' in r ? r.estabelecimento : ''}:${r.identidade}`, previous = map.get(key) ?? seen.get(key);
-            seen.set(key,r.assinatura);
-            let status = previous ? previous === r.assinatura ? 'existente' : 'conflito' : 'novo';
-            if(r.identidade.startsWith('sem-id:') && previous && !sameFile) {
+            const coluna=mapping?.colunas.prazo;
+            const assinatura='dados' in r ? comparar(r.assinatura,r.parcelas,coluna ? prazoOriginal(r.dados,coluna):'') : comparar(r.assinatura);
+            seen.set(key,assinatura);
+            let status = previous ? previous === assinatura ? 'existente' : 'conflito' : 'novo';
+            if(r.identidade.startsWith('sem-id:') && previous===assinatura && !sameFile) {
                 const resolution=input.resolucoes?.[String(linha)];
                 status=resolution??'ambiguo';
                 if(resolution==='novo') r={...r,identidade:`manual:${fileHash}:${linha}`};
@@ -148,12 +160,13 @@ export async function listar(empresa: string, q: ListInput, transaction?: PoolCl
         const config = await configurar(client,empresa), offset = (q.pagina-1)*50;
         const params = [empresa,q.de ?? null,q.ate ?? null,banks,q.busca,q.status];
         const cartoes = q.modo === 'cartoes';
-        const correspondeAoFiltro = cartoes ? extratoRedeFiltrosSql : 'true';
+        const textoCartoes = `($5='' OR descricao ILIKE '%'||$5||'%' OR valor_centavos::text=$5 OR (abs(valor_centavos)::numeric/100)::text=replace($5,',','.')
+            OR EXISTS(SELECT 1 FROM conciliacao_adquirentes a WHERE a.empresa_id=$1 AND filtered.banco_id=ANY(a.bancos_destino) AND a.nome ILIKE '%'||$5||'%'))`;
+        const correspondeAoFiltro = cartoes ? textoCartoes+' AND '+extratoRedeFiltrosSql : 'true';
         const paramsExtrato = [...params.slice(0,5),...(cartoes ? parametrosExtratoRede(q,config.bandeiras_rede) : [])];
         const statusParam = '$'+(paramsExtrato.length+1);
         const filter = `($2::date IS NULL OR data::date >= $2::date) AND ($3::date IS NULL OR data::date < $3::date+1) AND ($4::uuid[] IS NULL OR banco_id=ANY($4::uuid[]))
-            AND ($5='' OR descricao ILIKE '%'||$5||'%' OR valor_centavos::text=$5 OR (abs(valor_centavos)::numeric/100)::text=replace($5,',','.')
-                ${q.modo === 'cartoes' ? `OR EXISTS(SELECT 1 FROM conciliacao_adquirentes a WHERE a.empresa_id=$1 AND base.banco_id=ANY(a.bancos_destino) AND a.nome ILIKE '%'||$5||'%')` : ''})`;
+            ${cartoes ? '' : "AND ($5='' OR descricao ILIKE '%'||$5||'%' OR valor_centavos::text=$5 OR (abs(valor_centavos)::numeric/100)::text=replace($5,',','.'))"}`;
         const bankSql = `WITH base AS(SELECT m.*,abs(valor_centavos)-COALESCE((SELECT SUM(valor_centavos) FROM conciliacao_vinculos v WHERE v.empresa_id=m.empresa_id AND v.movimento_id=m.id AND v.desfeito_em IS NULL),0) disponivel
             FROM conciliacao_movimentos m WHERE m.empresa_id=$1 ${cartoes ? `AND m.valor_centavos>0 AND m.descricao ~* '${extratoRedePadrao}'` : ''}), filtered AS(SELECT * FROM base WHERE ${filter})`;
         const stats = (await client.query(`${bankSql} SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE disponivel=0)::int conciliados,
@@ -189,22 +202,26 @@ export async function listar(empresa: string, q: ListInput, transaction?: PoolCl
         const rejected=(await client.query('SELECT movimento_id,alvo_id,origem FROM conciliacao_rejeicoes WHERE empresa_id=$1 AND movimento_id=ANY($2::uuid[])',[empresa,movimentos.map(m=>m.id)])).rows;
         const suggestions: Record<string, ReturnType<typeof sugerir>> = Object.fromEntries(movimentos.map(m => [m.id,sugerir({...m,valor_centavos:Number(m.disponivel)*(Number(m.valor_centavos)>0?1:-1),data:new Date(m.data).toISOString()},candidates.map(f=>({...f,valor_centavos:Number(f.disponivel)})) as Candidato[],config.dias_tolerancia).filter(s=>!rejected.some(r=>r.movimento_id===m.id&&r.alvo_id===s.id&&r.origem===s.origem)).map(s=>({...s,confianca:candidates.length>5000?'Ambígua':s.confianca}))]));
         const cardPool = q.modo === 'cartoes' && movimentos.length ? (await client.query(`SELECT c.id,c.empresa_id,c.adquirente_id,a.nome adquirente,a.bancos_destino,
-            c.estabelecimento,c.data,c.prevista,c.bandeira,c.modalidade,c.revisao,c.status,
+            c.estabelecimento,c.data,c.prevista,c.bandeira,c.modalidade,c.revisao,c.status,c.parcelas,
+            c.liquido_centavos,c.antecipacao_centavos,v.movimentos_vinculados,${prazoSql} AS prazo,
             COALESCE(c.nao_discriminada_centavos,0) <> 0 AS taxa_nao_discriminada,
             NULLIF(NULLIF(btrim(c.dados->>(i.metadados->'mapeamento'->'colunas'->>'lote')),''),'-') lote,
             c.liquido_centavos-COALESCE(v.alocado,0) disponivel
             FROM conciliacao_cartoes c JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
             JOIN conciliacao_anexos i ON i.empresa_id=c.empresa_id AND i.id=c.anexo_id
-            LEFT JOIN LATERAL(SELECT SUM(valor_centavos) alocado FROM conciliacao_vinculos WHERE empresa_id=c.empresa_id AND cartao_id=c.id AND desfeito_em IS NULL) v ON true
+            LEFT JOIN LATERAL(SELECT SUM(valor_centavos) alocado,array_agg(movimento_id ORDER BY movimento_id) movimentos_vinculados FROM conciliacao_vinculos WHERE empresa_id=c.empresa_id AND cartao_id=c.id AND desfeito_em IS NULL) v ON true
             WHERE c.empresa_id=$1 AND a.bancos_destino && $2::uuid[] AND c.status='aprovada' AND NOT c.revisao AND c.liquido_centavos>COALESCE(v.alocado,0)
                 AND (c.prevista::date BETWEEN $3::date-$5::int AND $4::date+$5::int
-                    OR (c.prevista IS NULL AND c.data::date BETWEEN $3::date-$5::int-5 AND $4::date))
+                    OR (c.prevista IS NULL AND c.data::date BETWEEN $3::date-$5::int-5 AND $4::date)
+                    OR (c.data::date<=$4::date AND trim(${prazoSql}) ~ '^31[[:space:]]'))
             ORDER BY c.data,c.id LIMIT 5001`,[empresa,[...new Set(movimentos.map(m=>m.banco_id))],movimentos[0].data,movimentos[movimentos.length-1].data,config.dias_tolerancia])).rows : [];
+        const diagnostico={limitada:false};
         const sugestoesCartoes = sugerirCartoes(movimentos.map(m=>({...m,data:new Date(m.data).toISOString(),valor_centavos:Number(m.valor_centavos),disponivel:Number(m.disponivel)})),
-            cardPool.map((c):RecebivelCandidato=>({...c,data:new Date(c.data).toISOString(),prevista:c.prevista?new Date(c.prevista).toISOString():null,disponivel:Number(c.disponivel)})),config.dias_tolerancia,cardPool.length>5000,config.bandeiras_rede);
+            cardPool.map((c):RecebivelCandidato=>({...c,data:new Date(c.data).toISOString(),prevista:c.prevista?new Date(c.prevista).toISOString():null,
+                liquido_centavos:Number(c.liquido_centavos),antecipacao_centavos:Number(c.antecipacao_centavos),disponivel:Number(c.disponivel)})),config.dias_tolerancia,cardPool.length>5000,config.bandeiras_rede,diagnostico);
         const lote = q.previa_cartoes && cartoes ? movimentosVisiveis.flatMap(m => {
             const melhor = sugestoesCartoes[m.id]?.[0];
-            if (!melhor || melhor.pontos < 80 || melhor.busca_limitada || melhor.confianca === 'Ambígua' || melhor.confianca === 'Menor pontuação') return [];
+            if (!melhor || melhor.manual || melhor.pontos < 80 || melhor.busca_limitada || melhor.confianca === 'Ambígua' || melhor.confianca === 'Menor pontuação') return [];
             if (melhor.cartoes.some(c => c.taxa_nao_discriminada || !cartaoAtendeFiltros(c,q))) return [];
             return [{movimento_id: String(m.id), descricao: String(m.descricao), data: new Date(m.data).toISOString(), sugestao: melhor}];
         }) : undefined;
@@ -216,7 +233,7 @@ export async function listar(empresa: string, q: ListInput, transaction?: PoolCl
         const pagina = ordenarMovimentos(movimentosVisiveis,cartoes ? sugestoesCartoes : suggestions,cartoes).slice(offset,offset+50);
         const idsPagina = new Set(pagina.map(m=>m.id));
         // Os campos brutos ficam restritos aos cinquenta registros retornados, preservando o contrato da API.
-        const dadosPagina = pagina.length ? (await client.query(`${bankSql} SELECT * FROM filtered WHERE id=ANY($6::uuid[]) ORDER BY array_position($6::uuid[],id)`,[...params.slice(0,5),pagina.map(m=>m.id)])).rows : [];
+        const dadosPagina = pagina.length ? (await client.query(`${bankSql} SELECT * FROM filtered WHERE id=ANY($6::uuid[]) AND $5::text IS NOT NULL ORDER BY array_position($6::uuid[],id)`,[...params.slice(0,5),pagina.map(m=>m.id)])).rows : [];
         const registrosSugeridos = new Map(candidates.map(c=>[c.origem+':'+c.id,c]));
         const previaBanco = q.previa_banco && !cartoes;
         if (previaBanco && candidates.length > 5000) error('Refine o período ou a conta bancária para conferir todas as sugestões do lote.',400);
@@ -250,16 +267,25 @@ export async function listar(empresa: string, q: ListInput, transaction?: PoolCl
             array_remove(array_agg(DISTINCT NULLIF(btrim(bandeira),'') ORDER BY NULLIF(btrim(bandeira),'')),NULL) bandeira,
             array_remove(array_agg(DISTINCT NULLIF(btrim(estabelecimento),'') ORDER BY NULLIF(btrim(estabelecimento),'')),NULL) estabelecimento
             FROM conciliacao_cartoes WHERE empresa_id=$1`,[empresa])).rows[0] : undefined;
-        return {lote, loteBanco, movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,filtros_cartoes:filtrosCartoes,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
+        return {lote, loteBanco, busca_limitada:diagnostico.limitada, movimentos:dadosPagina,financeiros,periodo_financeiro:periodoFinanceiro,filtros_cartoes:filtrosCartoes,sugestoes:Object.fromEntries(Object.entries(suggestions).filter(([id])=>idsPagina.has(id))
             .map(([id,items])=>[id,items.map((s,index)=>({...s,...(index<3?{registro:registrosSugeridos.get(s.origem+':'+s.id)}:{})}))])),
             sugestoes_cartoes:Object.fromEntries(Object.entries(sugestoesCartoes).filter(([id])=>idsPagina.has(id))),indicadores:stats,pagina:q.pagina,limite:50};
     } finally {if (!transaction) client.release();}
 }
-export async function vincular(empresa: string, usuario: string, input: z.infer<typeof allocationSchema>[] | z.infer<typeof automaticLinkSchema>) {
+export async function vincular(empresa: string, usuario: string, input: z.infer<typeof allocationSchema>[] | z.infer<typeof automaticLinkSchema>, revisaoCartoes?:ListInput) {
     return transacao(empresa,async client=>{
         let alocacoes: z.infer<typeof allocationSchema>[];
         if (Array.isArray(input)) {
             alocacoes = input;
+            if (revisaoCartoes) {
+                const atual=await listar(empresa,{...revisaoCartoes,previa_cartoes:undefined,previa_banco:undefined},client);
+                for(const id of new Set(input.map(a=>a.movimento_id))) {
+                    const grupo=input.filter(a=>a.movimento_id===id);
+                    const confere=atual.sugestoes_cartoes[id]?.some(s=>s.cartoes.length===grupo.length &&
+                        s.cartoes.every(c=>grupo.some(a=>a.cartao_id===c.id && a.valor_centavos===c.disponivel)));
+                    if(!confere) error('A composição do depósito mudou. Atualize e revise a sugestão.');
+                }
+            }
         } else {
             const banco = input.filtros.modo === 'banco';
             const resultado = await listar(empresa,{...input.filtros,previa_cartoes:banco?undefined:'1',previa_banco:banco?'1':undefined},client);
@@ -274,6 +300,18 @@ export async function vincular(empresa: string, usuario: string, input: z.infer<
                         ...(sugestao.origem === 'recebimentos' ? {recebimento_id:sugestao.id} : {movimentacao_id:sugestao.id})}];
                 });
             if (!alocacoes.length) return error('Nenhum vínculo elegível.');
+        }
+        const paresCartoes=alocacoes.filter(a=>a.cartao_id);
+        if (paresCartoes.length) {
+            const chaves=paresCartoes.map(a=>a.movimento_id+':'+a.cartao_id);
+            if(new Set(chaves).size!==chaves.length) error('Vínculo de cartão repetido.');
+            const invalido=await client.query(`SELECT 1 FROM unnest($2::uuid[],$3::uuid[]) AS p(movimento,cartao)
+                JOIN conciliacao_cartoes c ON c.empresa_id=$1 AND c.id=p.cartao ${anexoCartao}
+                WHERE lower(trim(${prazoSql}))='cancelado' OR EXISTS (
+                    SELECT 1 FROM conciliacao_vinculos v WHERE v.empresa_id=$1 AND v.movimento_id=p.movimento
+                    AND v.cartao_id=p.cartao AND v.desfeito_em IS NULL) LIMIT 1`,
+                [empresa,paresCartoes.map(a=>a.movimento_id),paresCartoes.map(a=>a.cartao_id)]);
+            if(invalido.rowCount) error('Venda com prazo cancelado ou já vinculada a este depósito.');
         }
         const cartoes = new Set<string>();
         for(const a of alocacoes) {
@@ -473,7 +511,7 @@ function cartaoAtendeFiltros(card: RecebivelCandidato, q: ListInput) {
 const filtrosCartoesSql = `c.empresa_id=$1 AND ($2::date IS NULL OR c.data>=$2::date) AND ($3::date IS NULL OR c.data<$3::date+1)
     AND ($4='' OR a.nome ILIKE '%'||$4||'%' OR c.estabelecimento ILIKE '%'||$4||'%' OR c.dados::text ILIKE '%'||$4||'%' OR (c.liquido_centavos::numeric/100)::text=replace($4,',','.'))
     AND ($5::uuid[] IS NULL OR a.bancos_destino && $5::uuid[])
-    AND ($6='todos' OR ($6='pendentes' AND (c.status<>'aprovada' OR c.liquido_centavos IS NULL OR COALESCE(v.alocado,0)<c.liquido_centavos))
+    AND ($6='todos' OR ($6='pendentes' AND c.status<>'cancelada' AND (c.status<>'aprovada' OR c.liquido_centavos IS NULL OR COALESCE(v.alocado,0)<c.liquido_centavos))
         OR ($6='conciliados' AND c.status='aprovada' AND NOT c.revisao AND COALESCE(v.alocado,0)>=c.liquido_centavos))
     AND ($7::text IS NULL OR btrim(c.modalidade)=$7)
     AND ($8::text IS NULL OR btrim(c.bandeira)=$8)
@@ -487,8 +525,8 @@ function parametrosCartoes(empresa: string, q: ListInput) {
 export async function listarCartoes(empresa:string,q:ListInput) {
     const client=await pool.connect();try{
         const config=await configurar(client,empresa);
-        const rows=(await client.query(`SELECT c.*,a.nome adquirente,a.bancos_destino,COALESCE(v.alocado,0)::text alocado,COALESCE(t.valor,0)::text taxas_contabilizadas
-            FROM conciliacao_cartoes c JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
+        const rows=(await client.query(`SELECT c.*,${prazoSql} AS prazo,a.nome adquirente,a.bancos_destino,COALESCE(v.alocado,0)::text alocado,COALESCE(t.valor,0)::text taxas_contabilizadas
+            FROM conciliacao_cartoes c ${anexoCartao} JOIN conciliacao_adquirentes a ON a.empresa_id=c.empresa_id AND a.id=c.adquirente_id
             LEFT JOIN LATERAL(SELECT SUM(valor_centavos) alocado FROM conciliacao_vinculos WHERE empresa_id=c.empresa_id AND cartao_id=c.id AND desfeito_em IS NULL) v ON true
             LEFT JOIN LATERAL(SELECT SUM(valor_centavos) valor FROM conciliacao_taxas WHERE empresa_id=c.empresa_id AND cartao_id=c.id) t ON true
             WHERE ${filtrosCartoesSql}
@@ -498,8 +536,13 @@ export async function listarCartoes(empresa:string,q:ListInput) {
             const contracts=config.contratos.filter(t=>t.adquirente_id===c.adquirente_id && (!t.estabelecimento||t.estabelecimento===c.estabelecimento) && normalizar(t.bandeira)===normalizar(c.bandeira??'') && normalizar(t.modalidade)===normalizar(c.modalidade??'') && (c.parcelas??1)>=t.parcelas_min && (c.parcelas??1)<=t.parcelas_max && date>=t.inicio && date<=t.fim);
             const contrato=contracts.length===1?contracts[0]:null;
             const esperado=contrato && c.bruto_centavos!==null?Math.round(Number(c.bruto_centavos)*contrato.mdr_percentual/100):null;
-            return {...c,conferencia_contratual:esperado===null?'Não verificada':Math.abs(esperado-Number(c.mdr_centavos))<=config.tolerancia_centavos?'Confere':'Divergente',mdr_esperado:esperado,
-                situacao:c.revisao?'Em revisão':c.status!=='aprovada'?c.status:Number(c.alocado)>=Number(c.liquido_centavos)?'Conciliado':Number(c.alocado)>0?'Parcialmente recebido':!c.prevista?'Data não identificada':new Date(c.prevista)<new Date(new Date().toISOString().slice(0,10))?'Atrasado':'Aguardando depósito'};
+            const estimada=c.status==='aprovada'&&!c.prevista?previsao(date,c.prazo,c.parcelas,Number(c.liquido_centavos),Number(c.alocado)):null;
+            if(c.status==='aprovada' && prazoNormalizado(c.prazo)==='cancelado' && !c.revisao) {
+                c.revisao=true;
+                c.alertas.push('Prazo cancelado em venda aprovada. Confira o status com a adquirente.');
+            }
+            return {...c,estimada,conferencia_contratual:esperado===null?'Não verificada':Math.abs(esperado-Number(c.mdr_centavos))<=config.tolerancia_centavos?'Confere':'Divergente',mdr_esperado:esperado,
+                situacao:c.revisao?'Em revisão':c.status!=='aprovada'?c.status:Number(c.alocado)>=Number(c.liquido_centavos)?'Conciliado':Number(c.alocado)>0?'Parcialmente recebido':!c.prevista&&!estimada?'Data não identificada':new Date(c.prevista??estimada)<new Date(new Date().toISOString().slice(0,10))?'Atrasado':'Aguardando depósito'};
         });
     }finally{client.release();}
 }

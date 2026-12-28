@@ -47,7 +47,7 @@ router.get('/anexos/:id',action(async(req,res)=>{
 router.post('/importar',write,action(async(req,res)=>res.json(await service.importar(req.empresaId!,req.currentUser!.id,schema.importSchema.parse(req.body)))));
 router.post('/vinculos',write,action(async(req,res)=>{
     const input = schema.linkSchema.parse(req.body);
-    res.status(201).json(await service.vincular(req.empresaId!,req.currentUser!.id,'alocacoes' in input ? input.alocacoes : input));
+    res.status(201).json(await service.vincular(req.empresaId!,req.currentUser!.id,'alocacoes' in input ? input.alocacoes : input,'alocacoes' in input ? input.revisao_cartoes : undefined));
 }));
 router.post('/sugestoes/rejeitar',write,action(async(req,res)=>{const p=z.object({movimento_id:uuid,alvo_id:uuid,origem:z.enum(['movimentacoes','recebimentos','lancamentos'])}).strict().parse(req.body);res.json(await service.rejeitarSugestao(req.empresaId!,req.currentUser!.id,p.movimento_id,p.alvo_id,p.origem));}));
 router.post('/lancar',write,action(async(req,res)=>res.status(201).json(await service.lancar(req.empresaId!,req.currentUser!.id,schema.quickSchema.parse(req.body)))));

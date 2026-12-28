@@ -243,6 +243,11 @@ async function run(){
   assert.equal(writes.length,1,'alterar filtros e gerar sugestões não grava conciliações');
   await page.getByRole('button',{name:'Revisar sugestão de cartões',exact:true}).click();
   assert.equal(await page.getByRole('dialog').count(),0,'cartões também revisam na lista');
+  const alocar=page.locator('.recon-partial input');
+  assert.equal(await alocar.count(),2);
+  await alocar.first().fill('10');
+  await page.getByText(/Selecionado:.*49,00|Selecionado:.*68,00/).waitFor();
+  await page.getByRole('button',{name:'Revisar sugestão de cartões',exact:true}).click();
   await page.getByRole('button',{name:'Revisar sugestões',exact:true}).click();
   await review.getByLabel('Rápido 1 para 1',{exact:true}).check();
   assert.equal(await review.locator('tbody').getByRole('checkbox').count(),0,'modo rápido exclui grupos de recebíveis');
@@ -260,7 +265,9 @@ async function run(){
   await review.waitFor({state:'hidden'});assert.equal(writes.length,2);
   await page.getByText('Revisão desta página concluída.',{exact:true}).waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.body).position!=='fixed');
-  assert.deepEqual(writes[1],{path:'/conciliacao/vinculos',company:companies[0],body:{alocacoes:cardCandidates.map(c=>({movimento_id:cardMovement,cartao_id:c.id,valor_centavos:c.disponivel}))}});
+  const {revisao_cartoes}=writes[1].body as {revisao_cartoes:{modo:string}};
+  assert.equal(revisao_cartoes.modo,'cartoes');
+  assert.deepEqual(writes[1],{path:'/conciliacao/vinculos',company:companies[0],body:{revisao_cartoes,alocacoes:cardCandidates.map(c=>({movimento_id:cardMovement,cartao_id:c.id,valor_centavos:c.disponivel}))}});
   await page.setViewportSize({width:1440,height:1000});
   await page.getByRole('button',{name:'Demonstração',exact:true}).click();
   await page.getByRole('dialog',{name:'Demonstração — dados simulados'}).waitFor();

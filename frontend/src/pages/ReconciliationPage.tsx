@@ -25,7 +25,7 @@ function reviewItems(listing:Listing,mode:string):ReviewItem[] {
         ?(listing.sugestoes_cartoes?.[m.id]||[]).map(s=>({key:m.id+':'+s.id,movement:m,card:s,pontos:s.pontos,confianca:s.confianca,motivos:s.motivos}))
         :(listing.sugestoes[m.id]||[]).slice(0,3).map(s=>({key:m.id+':'+s.origem+':'+s.id,movement:m,financial:s.registro||listing.financeiros.find(f=>f.id===s.id&&f.origem===s.origem),pontos:s.pontos,confianca:s.confianca,motivos:s.motivos})));
     return mode==='cartoes'
-        ? items.sort((a,b)=>Number(a.confianca==='Ambígua')-Number(b.confianca==='Ambígua')||b.pontos-a.pontos)
+        ? items.sort((a,b)=>Number(a.confianca==='Menor pontuação')-Number(b.confianca==='Menor pontuação')||Number(a.confianca==='Ambígua')-Number(b.confianca==='Ambígua')||b.pontos-a.pontos)
         : items;
 }
 function expectedReview(item:ReviewItem):Record<string,number> {
@@ -154,6 +154,13 @@ function Workspace({company}:{company:Company}) {
         ...suggestedCards.filter(c=>!cards.some(row=>row.id===c.id)).map(suggestion=>({id:suggestion.id,data:suggestion.data,card:null,suggestion})),
     ];
     rightCards.sort((a,b)=>selectedFirst('cartoes:'+a.id,'cartoes:'+b.id)||a.data.localeCompare(b.data)||a.id.localeCompare(b.id));
+    function alocarCartao(id:string, saldo:number) {
+        const chave='cartoes:'+id;
+        return chave in selected && <label className="recon-partial">Alocar (R$)
+            <input type="number" min="0.01" step="0.01" max={saldo/100} value={selected[chave]===0?'':selected[chave]/100}
+                onChange={e=>setSelected({...selected,[chave]:Math.min(saldo,Math.max(0,Math.round(Number(e.target.value)*100)))})}/>
+        </label>;
+    }
     const total=Object.values(selected).reduce((a,b)=>a+b,0);
     const batchPairs=Object.entries(listing?.sugestoes||{}).flatMap(([movimento_id,s])=>s.length===1&&s[0].confianca==='Alta confiança'&&s[0].origem!=='lancamentos'&&listing?.financeiros.some(f=>f.id===s[0].id&&f.origem===s[0].origem)?[{movimento_id,s:s[0]}]:[]);
     const safePairs=batchPairs.filter(p=>batchPairs.filter(x=>x.s.id===p.s.id&&x.s.origem===p.s.origem).length===1);
@@ -163,7 +170,7 @@ function Workspace({company}:{company:Company}) {
     const reviewExpected=reviewing?expectedReview(reviewing):{};
     const reviewTotal=Object.values(reviewExpected).reduce((sum,value)=>sum+value,0);
     const reviewCanLink=!!reviewing&&canLinkReview(reviewing);
-    const fastReviews=allReviews.filter(item=>canLinkReview(item)&&Object.keys(expectedReview(item)).length===1);
+    const fastReviews=allReviews.filter(item=>(!item.card||(!item.card.busca_limitada&&!item.card.manual&&item.confianca!=='Ambígua'&&item.confianca!=='Menor pontuação'))&&canLinkReview(item)&&Object.keys(expectedReview(item)).length===1);
     const fastMarked=fastReviews.filter(item=>fastSelected.includes(item.key));
     const groupedReview=tab==='cartoes'?allReviews.find(item=>item.card&&item.card.cartoes.length>1):undefined;
     const conflicts=(a:ReviewItem,b:ReviewItem)=>a.movement.id===b.movement.id||Object.keys(expectedReview(a))[0]===Object.keys(expectedReview(b))[0];
@@ -202,15 +209,16 @@ function Workspace({company}:{company:Company}) {
     function openReview() {
         setError('');setFastSelected([]);setReviewMode('rapido');setReview(allReviews[0]?{key:allReviews[0].key,skipped:[]}:null);setModal('review');
     }
+    const confirmarSugestao=tab==='cartoes'?{revisao_cartoes:Object.fromEntries(new URLSearchParams(listingQuery))}:{};
     async function linkInline(key:string) {
         const item=allReviews.find(item=>item.key===key);
         if(!item||!inlineReady(key))return;
-        await request('/vinculos',{alocacoes:allocations(item.movement,expectedReview(item))});await refresh();setNotice('Vínculo confirmado.');
+        await request('/vinculos',{...confirmarSugestao,alocacoes:allocations(item.movement,expectedReview(item))});await refresh();setNotice('Vínculo confirmado.');
     }
     async function linkFast() {
         if(!fastMarked.length||fastMarked.length!==fastSelected.length)return;
         if(fastMarked.some((item,i)=>fastMarked.slice(i+1).some(other=>conflicts(item,other))))return;
-        await request('/vinculos',{alocacoes:fastMarked.flatMap(item=>allocations(item.movement,expectedReview(item)))});
+        await request('/vinculos',{...confirmarSugestao,alocacoes:fastMarked.flatMap(item=>allocations(item.movement,expectedReview(item)))});
         await refresh();setFastSelected([]);setReview(null);setNotice('Vínculos marcados confirmados.');
     }
     function advanceReview(nextListing:Listing,linked=false) {
@@ -223,11 +231,11 @@ function Workspace({company}:{company:Company}) {
     async function link() {
         if(!currentMovement||!total)return;
         if(!await ask({title:'Confirmar vínculo?',message:`${currentMovement.descricao}: alocar ${money(total)} a ${Object.keys(selected).length} registro(s). O vínculo não cria nova baixa para registros já pagos.`,confirmLabel:'Confirmar vínculo'}))return;
-        await request('/vinculos',{alocacoes:allocations(currentMovement,selected)});await refresh();setNotice('Vínculo confirmado.');
+        await request('/vinculos',{...(cardSuggestion&&inlineReady(currentMovement.id+':'+cardSuggestion.sugestao.id)?confirmarSugestao:{}),alocacoes:allocations(currentMovement,selected)});await refresh();setNotice('Vínculo confirmado.');
     }
     async function linkReviewed() {
         if(!reviewing||!reviewCanLink)return;
-        await request('/vinculos',{alocacoes:allocations(reviewing.movement,reviewExpected)});
+        await request('/vinculos',{...confirmarSugestao,alocacoes:allocations(reviewing.movement,reviewExpected)});
         const nextListing=await refresh();
         if(nextListing)advanceReview(nextListing,true);
     }
@@ -302,7 +310,7 @@ function Workspace({company}:{company:Company}) {
         </div>
         </>}
         {(tab==='banco'||tab==='cartoes')&&<>
-        <div className="recon-allocation panel"><span>{currentMovement?`${currentMovement.descricao} · Disponível ${money(currentMovement.disponivel)}`:'Selecione um movimento do extrato.'}</span><strong>Selecionado: {money(total)}</strong><button className="button button-primary" disabled={busy||!currentMovement||!total||total>Number(currentMovement.disponivel)||movements.length!==1} onClick={()=>void run(link)}>Vincular selecionados</button><button className="button button-secondary" disabled={!movements.length} onClick={()=>setModal('transfer')}>Transferência interna</button></div>
+        <div className="recon-allocation panel"><span>{currentMovement?`${currentMovement.descricao} · Disponível ${money(currentMovement.disponivel)}`:'Selecione um movimento do extrato.'}</span><strong>Selecionado: {money(total)}</strong><button className="button button-primary" disabled={busy||!currentMovement||!total||Object.values(selected).some(v=>v<=0)||total>Number(currentMovement.disponivel)||movements.length!==1} onClick={()=>void run(link)}>Vincular selecionados</button><button className="button button-secondary" disabled={!movements.length} onClick={()=>setModal('transfer')}>Transferência interna</button></div>
         {filters}
         </>}
         {(tab==='banco'||tab==='cartoes')&&listing&&<>
@@ -315,9 +323,10 @@ function Workspace({company}:{company:Company}) {
             <div className="recon-row-foot"><span>{Number(m.disponivel)===0?'Conciliado':Number(m.disponivel)<Math.abs(Number(m.valor_centavos))?'Parcial':'Pendente'}{m.revisao?' · Revisar identidade':''} · Restante {money(m.disponivel)}</span><div className="recon-actions"><button type="button" className="text-button recon-ignore-button" aria-expanded={ignoreOpen===m.id} aria-controls={"ignorar-"+m.id} onClick={()=>setIgnoreOpen(ignoreOpen===m.id?null:m.id)}>{m.ignorado_motivo?'Reabrir':'Ignorar'}</button>{Number(m.disponivel)>0&&<button className="text-button" onClick={()=>quickOpen(m)}>Lançar</button>}</div></div>
             {tab==='banco'&&(listing.sugestoes[m.id]||[]).slice(0,3).map(s=><div className="recon-suggestion" key={s.origem+s.id}><span title={s.motivos.join(' · ')}>{s.confianca} · {s.pontos} pontos · {s.registro?.descricao||listing.financeiros.find(f=>f.id===s.id)?.descricao||'Correspondência sugerida'}</span><button className="text-button" disabled={busy} onClick={()=>{const key=m.id+':'+s.origem+':'+s.id;if(inlineReady(key))void run(()=>linkInline(key));else selectReview(key);}}>{inlineReady(m.id+':'+s.origem+':'+s.id)?'Vincular':'Revisar sugestão'}</button><button className="text-button" onClick={()=>void run(async()=>{await request('/sugestoes/rejeitar',{movimento_id:m.id,alvo_id:s.id,origem:s.origem});await refresh();})}>Rejeitar</button></div>)}
             {m.revisao&&<button className="text-button" onClick={()=>void run(async()=>{if(await ask({title:'Identidade revisada?',message:'Confirme que o movimento é legítimo e distinto dos demais registros. A revisão será auditada.',confirmLabel:'Confirmar revisão'})){await request(`/movimentos/${m.id}/revisar`,{motivo:'Identidade e arquivo original conferidos pelo usuário'});await refresh();}})}>Confirmar revisão de identidade</button>}
-            {tab==='cartoes'&&(listing.sugestoes_cartoes?.[m.id]||[]).map(s=><div className="recon-suggestion" key={s.id}><span title={s.motivos.join(' · ')}><b>{s.confianca}</b> · {s.pontos} pontos · {s.cartoes[0].adquirente} · {s.cartoes.length} recebível(is) · {money(s.valor_centavos)}</span><button className="text-button" disabled={busy} onClick={()=>{const key=m.id+':'+s.id;if(inlineReady(key))void run(()=>linkInline(key));else selectReview(key);}}>{inlineReady(m.id+':'+s.id)?'Vincular':'Revisar sugestão de cartões'}</button></div>)}
+            {tab==='cartoes'&&(listing.sugestoes_cartoes?.[m.id]||[]).map(s=><div className="recon-suggestion" key={s.id}><span title={s.motivos.join(' · ')}><b>{s.confianca}</b> · {s.pontos} pontos · {s.cartoes[0].adquirente} · {s.cartoes.length} recebível(is) · {money(s.valor_centavos)}
+            <small>{[...new Set(s.cartoes.map(c=>c.motivo).filter(Boolean))].join(' · ')}{s.busca_limitada?' · Busca limitada':''}</small></span><button className="text-button" disabled={busy} onClick={()=>{const key=m.id+':'+s.id;if(inlineReady(key))void run(()=>linkInline(key));else selectReview(key);}}>{inlineReady(m.id+':'+s.id)?'Vincular':'Revisar sugestão de cartões'}</button></div>)}
             <details className="recon-ignore-form" id={"ignorar-"+m.id} open={ignoreOpen===m.id}><summary hidden>Justificativa</summary>{m.ignorado_motivo&&<p>{m.ignorado_motivo}</p>}<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{await request(`/movimentos/${m.id}/${m.ignorado_motivo?'revisar':'ignorar'}`,{motivo:f.get('motivo')});await refresh();});}}><label className="form-field">Justificativa<input name="motivo" required minLength={5} maxLength={1000}/></label><button className="button button-secondary" disabled={busy}>{m.ignorado_motivo?'Reabrir movimento':'Confirmar ignorar'}</button></form></details>
-        </article>)}{!listing.movimentos.length&&<div className="recon-empty">Nenhum movimento neste filtro. Importe um extrato em Gerenciar anexos.</div>}</section>
+        </article>)}{tab==='cartoes'&&listing.busca_limitada&&<p className="inline-error">Busca limitada. Confira as sugestões manualmente ou reduza o período.</p>}{!listing.movimentos.length&&<div className="recon-empty">Nenhum movimento neste filtro. Importe um extrato em Gerenciar anexos.</div>}</section>
         <section className="panel">
             <ReconciliationHelp key={tab} as="h2" title={tab==='banco'?'Registros do Financeiro':'Recebíveis das adquirentes'}>
                 {tab==='banco'?<>
@@ -336,7 +345,11 @@ function Workspace({company}:{company:Company}) {
             <label className="recon-check"><input type="checkbox" aria-label={'Selecionar registro '+f.descricao} disabled={f.origem==='lancamentos'||!Number(f.disponivel)} checked={f.origem+':'+f.id in selected} onChange={()=>toggleFinancial(f)}/><span><b>{f.descricao}</b><small>{f.tipo==='pagar'?'A pagar':'A receber'} · {f.origem==='lancamentos'?'Pendente':'Baixa '+date(f.data)} · Venc. {date(f.vencimento)}</small><small>{bankText(f.banco_id)} · {f.forma_pagamento||'Sem baixa'}</small></span><strong>{money(f.disponivel)}</strong></label>
             {f.origem==='lancamentos'&&<button className="text-button" disabled={!currentMovement} onClick={()=>currentMovement&&quickOpen(currentMovement,f)}>Baixar e conciliar</button>}
             {f.origem+':'+f.id in selected&&<label className="recon-partial">Alocar (R$)<input type="number" min="0.01" step="0.01" max={Number(f.disponivel)/100} value={selected[f.origem+':'+f.id]/100} onChange={e=>setSelected({...selected,[f.origem+':'+f.id]:Math.round(Number(e.target.value)*100)})}/></label>}
-        </article>):rightCards.map(({card:c,suggestion})=>c?<article className={`recon-row ${'cartoes:'+c.id in selected?'selected':''}`} key={c.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+c.estabelecimento} disabled={c.revisao||c.status!=='aprovada'||Number(c.alocado)>=Number(c.liquido_centavos)} checked={'cartoes:'+c.id in selected} onChange={()=>setSelected(s=>{const n={...s};if('cartoes:'+c.id in n)delete n['cartoes:'+c.id];else n['cartoes:'+c.id]=Number(c.liquido_centavos)-Number(c.alocado);return n;})}/><span><b>{c.adquirente} · {c.estabelecimento}</b><small>{date(c.data)} · {c.bandeira} · {c.modalidade}</small><small>{c.situacao} · Previsto {date(c.prevista)}</small></span><strong>{money(c.liquido_centavos)}</strong></label><p>Bruto {money(c.bruto_centavos)} · Taxas {money(c.taxas_centavos)} · Contabilizadas {money(c.taxas_contabilizadas)}</p><p>MDR: {money(c.mdr_centavos)} · Antecipação: {money(c.antecipacao_centavos)} · Contrato: {c.conferencia_contratual}</p>{c.alertas.map((a,i)=><p className="recon-negative" key={i}>{a}</p>)}</article>:suggestion?<article className={`recon-row ${'cartoes:'+suggestion.id in selected?'selected':''}`} key={suggestion.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+suggestion.estabelecimento} checked={'cartoes:'+suggestion.id in selected} onChange={()=>setSelected(current=>{const next={...current};if('cartoes:'+suggestion.id in next)delete next['cartoes:'+suggestion.id];else next['cartoes:'+suggestion.id]=suggestion.disponivel;return next;})}/><span><b>{suggestion.adquirente} · {suggestion.estabelecimento}</b><small>{date(suggestion.data)} · {suggestion.bandeira} · {suggestion.modalidade}</small><small>Recebível da sugestão · Previsto {date(suggestion.prevista)}</small></span><strong>{money(suggestion.disponivel)}</strong></label></article>:null)}
+        </article>):rightCards.map(({card:c,suggestion})=>c?<article className={`recon-row ${'cartoes:'+c.id in selected?'selected':''}`} key={c.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+c.estabelecimento} disabled={c.revisao||c.status!=='aprovada'||Number(c.alocado)>=Number(c.liquido_centavos)} checked={'cartoes:'+c.id in selected} onChange={()=>setSelected(s=>{const n={...s};if('cartoes:'+c.id in n)delete n['cartoes:'+c.id];else n['cartoes:'+c.id]=Number(c.liquido_centavos)-Number(c.alocado);return n;})}/><span><b>{c.adquirente} · {c.estabelecimento}</b><small>{date(c.data)} · {c.bandeira} · {c.modalidade}</small><small>{c.situacao} · {c.prevista?'Previsto':c.estimada?'Estimativa':'Previsão'} {date(c.prevista||c.estimada||null)}</small>
+            <small>Prazo: {c.prazo||'Não identificado'}{c.parcelas?' · '+c.parcelas+'x':''}</small></span><strong>{money(c.liquido_centavos)}</strong></label>
+            <p>Recebido: {money(c.alocado)} · Saldo: {money(Number(c.liquido_centavos)-Number(c.alocado))}</p>
+            {alocarCartao(c.id,Number(c.liquido_centavos)-Number(c.alocado))}<p>Bruto {money(c.bruto_centavos)} · Taxas {money(c.taxas_centavos)} · Contabilizadas {money(c.taxas_contabilizadas)}</p><p>MDR: {money(c.mdr_centavos)} · Antecipação: {money(c.antecipacao_centavos)} · Contrato: {c.conferencia_contratual}</p>{c.alertas.map((a,i)=><p className="recon-negative" key={i}>{a}</p>)}</article>:suggestion?<article className={`recon-row ${'cartoes:'+suggestion.id in selected?'selected':''}`} key={suggestion.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+suggestion.estabelecimento} checked={'cartoes:'+suggestion.id in selected} onChange={()=>setSelected(current=>{const next={...current};if('cartoes:'+suggestion.id in next)delete next['cartoes:'+suggestion.id];else next['cartoes:'+suggestion.id]=suggestion.disponivel;return next;})}/><span><b>{suggestion.adquirente} · {suggestion.estabelecimento}</b><small>{date(suggestion.data)} · {suggestion.bandeira} · {suggestion.modalidade}</small><small>{suggestion.motivo||"Recebível da sugestão"} · {suggestion.prazo||date(suggestion.prevista)}</small></span><strong>{money(suggestion.disponivel)}</strong></label>
+            {alocarCartao(suggestion.id,suggestion.saldo??suggestion.disponivel)}</article>:null)}
         {!(tab==='banco'?rightFinancials:rightCards).length&&<p className="recon-empty">Nenhum registro neste período e filtro.</p>}
         </section></div></>}
         {tab==='cartoes'&&<CardReview cards={cards} request={request} onChanged={async()=>{await refresh();}}/>}
@@ -393,7 +406,8 @@ function Workspace({company}:{company:Company}) {
             <div className="recon-review-columns">
                 <section className="panel"><h3>Extrato bancário</h3><article className="recon-row"><strong>{reviewing.movement.descricao}</strong><p>{bankText(reviewing.movement.banco_id)}</p><p>{date(reviewing.movement.data)} · {Number(reviewing.movement.valor_centavos)>0?'Entrada':'Saída'}</p><strong className={Number(reviewing.movement.valor_centavos)>0?'recon-positive':'recon-negative'}>{money(reviewing.movement.valor_centavos)}</strong><p>Disponível para vincular: {money(reviewing.movement.disponivel)}</p></article></section>
                 <section className="panel"><h3>{reviewing.card?'Recebíveis sugeridos':'Registro do Financeiro'}</h3>
-                    {reviewing.card?reviewing.card.cartoes.map(c=><article className="recon-row" key={c.id}><strong>{c.adquirente} · {c.estabelecimento}</strong><p>Venda: {date(c.data)} · Previsão: {date(c.prevista)}</p><p>{[c.bandeira,c.modalidade,c.lote&&'Lote '+c.lote].filter(Boolean).join(' · ')}</p><strong>{money(c.disponivel)}</strong></article>):reviewing.financial?<article className="recon-row"><strong>{reviewing.financial.descricao}</strong><p>{bankText(reviewing.financial.banco_id)}</p><p>{reviewing.financial.origem==='lancamentos'?'Conta pendente':'Baixa em '+date(reviewing.financial.data)} · Venc. {date(reviewing.financial.vencimento)}</p><p>{reviewing.financial.forma_pagamento||'Sem baixa'}</p><strong>{money(reviewing.financial.disponivel)}</strong></article>:<p>Registro indisponível. Atualize a lista para revisar.</p>}
+                    {reviewing.card?reviewing.card.cartoes.map(c=><article className="recon-row" key={c.id}><strong>{c.adquirente} · {c.estabelecimento}</strong><p>Venda: {date(c.data)} · {c.prazo||date(c.prevista)}</p>
+                    {c.motivo&&<p>{c.motivo} · Saldo {money(c.saldo??c.disponivel)}</p>}<p>{[c.bandeira,c.modalidade,c.lote&&'Lote '+c.lote].filter(Boolean).join(' · ')}</p><strong>{money(c.disponivel)}</strong></article>):reviewing.financial?<article className="recon-row"><strong>{reviewing.financial.descricao}</strong><p>{bankText(reviewing.financial.banco_id)}</p><p>{reviewing.financial.origem==='lancamentos'?'Conta pendente':'Baixa em '+date(reviewing.financial.data)} · Venc. {date(reviewing.financial.vencimento)}</p><p>{reviewing.financial.forma_pagamento||'Sem baixa'}</p><strong>{money(reviewing.financial.disponivel)}</strong></article>:<p>Registro indisponível. Atualize a lista para revisar.</p>}
                     {reviewing.card&&<p className="recon-review-total">Total sugerido: <strong>{money(reviewTotal)}</strong></p>}
                 </section>
             </div>

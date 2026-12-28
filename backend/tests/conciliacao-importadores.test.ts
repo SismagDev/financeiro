@@ -145,3 +145,15 @@ test('Rede: datas ausentes ou inválidas identificam o problema sem descartar a 
  }
  assert.throws(()=>importarCartoes(Buffer.from('Data do repasse;Número do estabelecimento\n08/11/2026;1'),mapping,'rede'),/Coluna de data da venda não encontrada/);
 });
+
+test('Rede e CSV mapeado: conflito entre aprovação e prazo cancelado exige revisão e preserva o original',()=>{
+ for(const formato of ['rede',undefined] as const){
+  const colunas=formato?redeColunas:{data:'data',status:'status',estabelecimento:'loja',prazo:'prazo',identificador:'id',bruto:'bruto',liquido:'liquido',mdr:'mdr'};
+  const cabecalho=[colunas.data,colunas.status,colunas.estabelecimento,colunas.prazo,colunas.identificador,colunas.bruto,colunas.liquido,colunas.mdr].join(';');
+  const arquivo=Buffer.from(cabecalho+'\n06/03/2026;aprovada;1;CANCELADO;a;10;9;1\n06/03/2026;negada;1;Cancelado;b;10;9;1');
+  const {cartoes}=importarCartoes(arquivo,{colunas,delimitador:';',data_formato:'br'},formato);
+  assert.equal(cartoes.length,1);
+  assert.equal(cartoes[0].dados[colunas.prazo],'CANCELADO');
+  assert.ok(cartoes[0].revisao&&cartoes[0].alertas.some(a=>a.includes('cancelado')));
+ }
+});

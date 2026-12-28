@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ordenarMovimentos, sugerirCartoes, type DepositoCartao, type RecebivelCandidato } from '../src/conciliacao/correspondencias';
+import { previsao, ordenarMovimentos, sugerirCartoes, type DepositoCartao, type RecebivelCandidato } from '../src/conciliacao/correspondencias';
 import { settingsSchema } from '../src/conciliacao/conciliacao.schemas';
 
 const deposito = (patch: Partial<DepositoCartao> = {}): DepositoCartao => ({ id:'deposito',empresa_id:'empresa',banco_id:'banco',data:'2026-10-13',descricao:'RECEBIMENTOS REDECARD',valor_centavos:9700,disponivel:9700,revisao:false,ignorado_motivo:null,...patch });
@@ -29,7 +29,7 @@ test('cartões: agrupa recebíveis e encontra subconjunto sem depender do histó
 test('cartões: mais de uma composição ou adquirente exige revisão de ambiguidade',()=>{
  const cs=[cartao(),cartao({id:'a',disponivel:5000}),cartao({id:'b',disponivel:4700}),cartao({id:'outra',adquirente_id:'mp',adquirente:'Mercado Pago'})];
  const result=sugerirCartoes([deposito()],cs,3).deposito;
- assert.ok(result.length>=3);assert.deepEqual(result.map(s=>s.confianca),['Ambígua','Ambígua','Possível correspondência']);
+ assert.ok(result.length>=3);assert.deepEqual(result.map(s=>s.confianca),['Ambígua','Ambígua','Ambígua']);
 });
 test('cartões: isola empresa, banco, sinal, revisão, status e saldo restante',()=>{
  const cs=[cartao({empresa_id:'outra'}),cartao({bancos_destino:['outro-banco']}),cartao({status:'negada'}),cartao({revisao:true}),cartao({disponivel:0}),cartao({disponivel:9600})];
@@ -112,13 +112,13 @@ test('primeiro dia útil considera fim de semana, feriado nacional e Sexta-feira
  }
  assert.deepEqual(sugerirCartoes([deposito({data:'2026-10-12'})],[cartao()],3).deposito,[]);
 });
-test('maior pontuação única prevalece entre grupos de mesmo valor e empate fica ambíguo',()=>{
+test('maior pontuação ordena grupos de mesmo valor sem descartar alternativas',()=>{
  const m=deposito({disponivel:9000,valor_centavos:9000});
  const vendas=[3000,3000,3000,4500,4500].map((disponivel,i)=>cartao({id:String(i),disponivel,data:i<3?'2026-10-10':'2026-10-08'}));
  const result=sugerirCartoes([m],vendas,3).deposito;
  assert.deepEqual(result.map(s=>s.pontos),[105,95]);
  assert.equal(result[0].cartoes.length,3);
- assert.equal(result[0].confianca,'Alta confiança');
+ assert.equal(result[0].confianca,'Ambígua');
  const empate=sugerirCartoes([m],vendas.map(c=>({...c,data:'2026-10-10'})),3).deposito;
  assert.equal(empate.length,2);
  assert.ok(empate.every(s=>s.confianca==='Ambígua'));
@@ -128,15 +128,15 @@ test('uma terceira composição parcial pode superar as duas primeiras pelo dia 
  const vendas=['a','b','c','d'].map(id=>cartao({id,disponivel:id==='d'?6700:3000,data:id<'c'?'2026-10-08':'2026-10-10'}));
  const [melhor]=sugerirCartoes([deposito()],vendas,3).deposito;
  assert.equal(melhor.id,'c,d');
- assert.equal(melhor.confianca,'Alta confiança');
+ assert.equal(melhor.confianca,'Ambígua');
 });
 
-test('uma sugestão mais fraca para outro crédito não bloqueia a de maior pontuação',()=>{
+test('a disputa pela mesma venda exige revisão mesmo com pontuações diferentes',()=>{
  const forte=deposito(), fraco=deposito({id:'outro',descricao:'Crédito'});
  for(const movimentos of [[forte,fraco],[fraco,forte]]){
   const resultado=sugerirCartoes(movimentos,[cartao()],3);
-  assert.equal(resultado.deposito[0].confianca,'Alta confiança');
-  assert.equal(resultado.outro[0].confianca,'Menor pontuação');
+  assert.equal(resultado.deposito[0].confianca,'Ambígua');
+  assert.equal(resultado.outro[0].confianca,'Ambígua');
  }
 });
 test('uma alternativa perdedora não reserva a venda de outro crédito',()=>{
@@ -148,14 +148,14 @@ test('uma alternativa perdedora não reserva a venda de outro crédito',()=>{
  assert.equal(resultado.menor[0].confianca,'Alta confiança');
 });
 
-test('100 pontos só indicam ambiguidade quando há empate na maior pontuação',()=>{
+test('100 pontos não eliminam alternativas de menor pontuação',()=>{
  const credito=deposito({descricao:'RECEBIMENTO REDE VISA AT0085138355'});
  const venda=cartao({prevista:null,modalidade:'crédito'});
  const alternativa={...venda,id:'alternativa',data:'2026-10-08'};
  const unica=sugerirCartoes([credito],[venda,alternativa],4).deposito;
- assert.deepEqual(unica.map(s=>[s.pontos,s.confianca]),[[100,'Alta confiança'],[90,'Possível correspondência']]);
+ assert.deepEqual(unica.map(s=>[s.pontos,s.confianca]),[[100,'Ambígua'],[90,'Ambígua']]);
  const empate=sugerirCartoes([credito],[venda,{...venda,id:'outra'},alternativa],4).deposito;
- assert.deepEqual(empate.map(s=>[s.pontos,s.confianca]),[[100,'Ambígua'],[100,'Ambígua'],[90,'Possível correspondência']]);
+ assert.deepEqual(empate.map(s=>[s.pontos,s.confianca]),[[100,'Ambígua'],[100,'Ambígua'],[90,'Ambígua']]);
 });
 
 test('Rede ELO: somente a venda Elo disputa o crédito mesmo com valores iguais de outras bandeiras',()=>{
@@ -165,4 +165,59 @@ test('Rede ELO: somente a venda Elo disputa o crédito mesmo com valores iguais 
   {...venda,id:'parte',disponivel:2000},{...venda,id:'outra',bandeira:'Mastercard',disponivel:1358}],3).deposito;
  assert.deepEqual(result.map(s=>[s.id,s.pontos,s.confianca]),[['venda',100,'Alta confiança']]);
  assert.ok(result[0].motivos.includes('Bandeira no extrato: Elo'));
+});
+
+const prazo='31  DIAS cada parcela';
+const vendaParcelada=cartao({prevista:null,data:'2026-03-06',prazo,parcelas:3,liquido_centavos:30000,disponivel:30000});
+const credito=(disponivel:number,data='2026-03-09',id='deposito')=>deposito({id,disponivel,valor_centavos:disponivel,data});
+test('31 dias corridos desde a venda, ajuste de fim de semana, feriado e centavos',()=>{
+ assert.equal(previsao('2026-03-06',prazo,3,30000,0),'2026-04-06');
+ assert.equal(previsao('2026-03-06',prazo,3,30000,10000),'2026-05-07');
+ assert.equal(previsao('2026-03-06',prazo,3,30000,20000),'2026-06-08');
+ assert.equal(previsao('2026-03-21',prazo,3,30000,0),'2026-04-22');
+ assert.equal(previsao('2026-03-06','1  DIAS ÚTEIS',1,100,0),'2026-03-09');
+ assert.equal(previsao('2026-03-06','desconhecido',1,100,0),null);
+ for(const [disponivel,valor] of [[25142,8381],[16761,8381],[8380,8380]]) {
+  const c={...vendaParcelada,liquido_centavos:25142,disponivel};
+  assert.equal(sugerirCartoes([credito(valor)],[c],3).deposito[0].cartoes[0].disponivel,valor);
+ }
+});
+test('antecipação, parcelas agrupadas, saldo e créditos fora da previsão',()=>{
+ for(const data of ['2026-03-09','2026-04-06','2026-05-07','2026-06-08','2026-07-30']) {
+  for(const valor of [10000,20000,30000]) {
+   const [op]=sugerirCartoes([credito(valor,data)],[vendaParcelada],0).deposito;
+   assert.equal(op.cartoes[0].disponivel,valor);
+   assert.equal(op.manual,data==='2026-07-30'||data==='2026-03-09');
+  }
+ }
+ const comTaxa={...vendaParcelada,antecipacao_centavos:120};
+ assert.equal(sugerirCartoes([credito(30000)],[comTaxa],0).deposito[0].manual,false);
+ assert.deepEqual(sugerirCartoes([credito(30000)],[{...comTaxa,disponivel:20000}],3).deposito,[]);
+ assert.deepEqual(sugerirCartoes([credito(30000)],[{...comTaxa,prazo:'Cancelado'}],3).deposito,[]);
+});
+test('uma combinação normal tem prioridade sem eliminar antecipações',()=>{
+ const vendas=[10000,19000,29000].map((disponivel,i)=>cartao({id:String(i),disponivel,data:'2026-03-06',prevista:null,prazo:'1 dia útil'}));
+ const unica=sugerirCartoes([credito(59000)],[...vendas.slice(0,2),vendaParcelada],3).deposito;
+ assert.equal(unica[0].cartoes.length,3);
+ const opcoes=sugerirCartoes([credito(29000)],[vendas[0],vendas[1],{...vendaParcelada,disponivel:29000,liquido_centavos:29000}],3).deposito;
+ assert.equal(opcoes[0].id,'0,1');
+ assert.equal(opcoes.length,2);
+ assert.ok(opcoes.every(s=>s.confianca==='Ambígua'));
+});
+test('análise conjunta maximiza cobertura, preserva saldo e não resolve empates por pontos',()=>{
+ const vendas=[10000,20000,30000,40000].map((disponivel,i)=>cartao({id:'ABCD'[i],disponivel,data:'2026-03-06',prevista:null}));
+ const r=sugerirCartoes([credito(50000),credito(40000,undefined,'outro')],vendas,3);
+ assert.equal(r.deposito[0].id,'B,C'); assert.equal(r.outro[0].id,'D');
+ assert.ok(r.deposito[0].motivos.some(m=>m.includes('análise conjunta')));
+ const par=[credito(10000),credito(20000,undefined,'outro')];
+ const parcelas=sugerirCartoes(par,[vendaParcelada],3);
+ assert.ok(Object.values(parcelas).every(s=>s[0].confianca!=='Ambígua'));
+ const excede=sugerirCartoes([...par,credito(10000,undefined,'extra')],[vendaParcelada],3);
+ assert.ok(Object.values(excede).every(s=>s[0].confianca==='Ambígua'));
+});
+test('busca limitada não autoriza vínculo em lote nem depende das cinco alternativas exibidas',()=>{
+ const iguais=Array.from({length:18},(_,i)=>cartao({id:String(i),disponivel:100}));
+ const r=sugerirCartoes([credito(900,'2026-10-13')],iguais,3);
+ assert.equal(r.deposito.length,5);
+ assert.ok(r.deposito.every(s=>s.busca_limitada));
 });

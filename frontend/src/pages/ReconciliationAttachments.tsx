@@ -6,7 +6,7 @@ import { ImportReviewHelp, ReconciliationHelp } from './ReconciliationHelp';
 import { date, money, type Dados, type Attachment, type Mapping, type Preview, type Request } from './conciliacao-types';
 
 const bankFields=[['data','Data'],['descricao','Histórico'],['valor','Valor'],['credito','Crédito'],['debito','Débito'],['identificador','Identificador'],['documento','Documento'],['saldo','Saldo']];
-const cardFields=[['data','Data da venda'],['bruto','Bruto'],['atualizado','Bruto atualizado'],['liquido','Líquido'],['mdr','MDR em dinheiro'],['antecipacao','Antecipação em dinheiro'],['outras','Outras taxas'],['taxas','Total das taxas'],['identificador','ID da transação'],['nsu','NSU'],['autorizacao','Autorização'],['status','Status'],['bandeira','Bandeira'],['modalidade','Modalidade'],['parcelas','Parcelas'],['estabelecimento','Estabelecimento'],['prevista','Data prevista do repasse'],['lote','Lote']];
+const cardFields=[['data','Data da venda'],['bruto','Bruto'],['atualizado','Bruto atualizado'],['liquido','Líquido'],['mdr','MDR em dinheiro'],['antecipacao','Antecipação em dinheiro'],['outras','Outras taxas'],['taxas','Total das taxas'],['identificador','ID da transação'],['nsu','NSU'],['autorizacao','Autorização'],['status','Status'],['bandeira','Bandeira'],['modalidade','Modalidade'],['parcelas','Parcelas'],['prazo','Prazo de recebimento'],['estabelecimento','Estabelecimento'],['prevista','Data prevista do repasse'],['lote','Lote']];
 const filters=['todos','novo','existente','ambiguo','conflito'] as const;
 type Filter=typeof filters[number];
 type Decision='novo'|'existente'|'lote';

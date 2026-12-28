@@ -171,7 +171,19 @@ export type CartaoImportado = { identidade: string; assinatura: string; estabele
     bruto_centavos: number | null; liquido_centavos: number | null; mdr_centavos: number | null; antecipacao_centavos: number | null;
     outras_centavos: number | null; taxas_centavos: number | null; nao_discriminada_centavos: number | null;
     bandeira: string; modalidade: string; parcelas: number | null; dados: Record<string, string>; alertas: string[]; revisao: boolean };
-export const redeColunas: Record<string, string> = { data: 'data da venda', status: 'status da venda', bruto: 'valor da venda original', atualizado: 'valor da venda atualizado',
+// A assinatura legada continua identificando vendas sem ID. Estes dados são
+// comparados separadamente, inclusive para arquivos importados antes do mapeamento.
+export function prazoNormalizado(value: string) {
+    const prazo = normalizar(value);
+    if (/^1 dias? uteis$/.test(prazo) || /^1 dias? util$/.test(prazo)) return '1 dia util';
+    if (/^31 dias? cada parcelas?$/.test(prazo)) return '31 dias cada parcela';
+    return prazo === '-' ? '' : prazo;
+}
+export function prazoOriginal(dados: Record<string,string>, coluna?: string) {
+    const chave = normalizar(coluna || 'Prazo de recebimento');
+    return Object.entries(dados).find(([k])=>normalizar(k)===chave)?.[1] ?? '';
+}
+export const redeColunas: Record<string, string> = { prazo:'Prazo de recebimento', data: 'data da venda', status: 'status da venda', bruto: 'valor da venda original', atualizado: 'valor da venda atualizado',
     liquido: 'valor líquido', mdr: 'valor MDR', antecipacao: 'valor taxa de recebimento automático', taxas: 'valor total das taxas descontadas (MDR+recebimento automático)',
     identificador: 'ID Transação', tid: 'TID', nsu: 'NSU/CV', autorizacao: 'número da autorização (Auto)', estabelecimento: 'número do estabelecimento',
     bandeira: 'bandeira', modalidade: 'modalidade', parcelas: 'número de parcelas', lote: 'resumo de vendas/número do lote', mdr_percentual: 'taxa MDR' };
@@ -231,6 +243,8 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento, formato?: '
         const componentes = mdr === null && antecipacao === null && outras === null ? null : (mdr ?? 0) + (antecipacao ?? 0) + (outras ?? 0);
         const taxas = total ?? componentes;
         const naoDiscriminada = total !== null ? total - (componentes ?? 0) : null;
+        if (status === 'aprovada' && prazoNormalizado(field('prazo')) === 'cancelado')
+            alertas.push('Prazo cancelado em venda aprovada. Confira o status com a adquirente.');
         if (naoDiscriminada) alertas.push(`Taxas não discriminadas/inconsistentes: ${naoDiscriminada} centavos`);
         if (bruto !== null && liquido !== null && taxas !== null && bruto - taxas !== liquido) alertas.push(`Líquido divergente em ${bruto - taxas - liquido} centavos`);
         if (taxas === null || liquido === null || bruto === null) alertas.push('Informações insuficientes para comprovar retenção e líquido');
@@ -247,7 +261,7 @@ export function importarCartoes(buffer: Buffer, mapping: Mapeamento, formato?: '
             bandeira: field('bandeira'), modalidade: field('modalidade'), parcelas: field('parcelas') ? +field('parcelas') : null,
             dados: raw, alertas, revisao: alertas.length > 0 || (liquido ?? 0) < 0 || (taxas ?? 0) < 0 }];
     });
-    const alertas = ['Sem contrato configurado, a coerência matemática não comprova a taxa contratual. Datas de repasse ausentes não são inferidas.'];
+    const alertas = ['Sem contrato configurado, a coerência matemática não comprova a taxa contratual. Datas estimadas não comprovam o repasse.'];
     if (negadas) alertas.unshift(negadas === 1 ? '1 venda negada será ignorada.' : `${negadas} vendas negadas serão ignoradas.`);
     return { cartoes, linhas, metadados: { mapeamento: mapping, colunas: csv.headers }, alertas };
 }

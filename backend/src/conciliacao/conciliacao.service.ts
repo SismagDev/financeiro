@@ -55,7 +55,11 @@ export async function importar(empresa: string, usuario: string, input: ImportIn
         const scopeField = bank ? 'banco_id' : 'adquirente_id', scopeId = input.banco_id ?? input.adquirente_id;
         const existing = await client.query(`SELECT c.identidade,c.assinatura${bank ? '' : ',c.estabelecimento,c.parcelas,'+prazoSql+' AS prazo'}
             FROM ${table} c ${bank?'':anexoCartao} WHERE c.empresa_id=$1 AND c.${scopeField}=$2 AND c.identidade=ANY($3::text[])`, [empresa,scopeId,records.map(r=>r.identidade)]);
-        const comparar=(assinatura:string,parcelas?:number|null,prazo='')=>JSON.stringify([assinatura,parcelas,prazoNormalizado(prazo)]);
+        const comparar = (assinatura: string, parcelas?: number | null, prazo = '') => {
+            const prazoComparavel = prazoNormalizado(prazo);
+            const prazoRede = input.formato === 'rede' && prazoComparavel === 'no dia seguinte' ? '1 dia util' : prazoComparavel;
+            return JSON.stringify([assinatura, parcelas, prazoRede]);
+        };
         const map = new Map(existing.rows.map(r=>[`${r.estabelecimento ?? ''}:${r.identidade}`,comparar(r.assinatura,r.parcelas,r.prazo)]));
         const seen = new Map<string,string>();
         const sameFile=(await client.query('SELECT 1 FROM conciliacao_anexos WHERE empresa_id=$1 AND hash=$2 AND banco_id IS NOT DISTINCT FROM $3::uuid AND adquirente_id IS NOT DISTINCT FROM $4::uuid',[empresa,fileHash,input.banco_id??null,input.adquirente_id??null])).rowCount;

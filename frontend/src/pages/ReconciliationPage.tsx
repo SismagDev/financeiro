@@ -14,6 +14,15 @@ import { ReconciliationDemo } from './ReconciliationDemo';
 import { AcquirerTransitHelp, ReconciliationHelp, ReconciliationScoreHelp } from './ReconciliationHelp';
 import { bankLabel, date, money, type Attachment, type Card, type CardSuggestion, type Dados, type Financial, type History, type Listing, type Movement, type Request } from './conciliacao-types';
 import './ReconciliationPage.css';
+function ReconciliationDateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+    const [invalid, setInvalid] = useState(false);
+    return <label>{label}<DateInput defaultValue={value} aria-invalid={invalid || undefined} onInput={event => {
+        const input = event.currentTarget;
+        const isInvalid = !input.validity.valid;
+        setInvalid(isInvalid);
+        if (!isInvalid) onChange(input.value);
+    }}/>{invalid && <span className="filter-error" role="alert">Data inválida. Informe uma data válida.</span>}</label>;
+}
 type LinkBatch = {
     previa: string;
     lote: {movimento_id:string; descricao:string; data:string; banco_id?:string; valor_centavos?:number;
@@ -345,8 +354,8 @@ function Workspace({company}:{company:Company}) {
     const close=()=>{if(!busy){setModal('');setReview(null);setQuick(null);setCardSuggestion(null);}};
     const changed=async()=>{await refresh();};
     const filters=<div className="recon-filters panel" role="group" aria-label="Filtros da conciliação">
-        <label>{tab==='banco'?'Extrato de':'De'}<DateInput value={de} onChange={e=>{setDe(e.target.value);setPage(1);}}/></label>
-        <label>{tab==='banco'?'Extrato até':'Até'}<DateInput value={ate} onChange={e=>{setAte(e.target.value);setPage(1);}}/></label>
+        <ReconciliationDateFilter label={tab==='banco'?'Extrato de':'De'} value={de} onChange={value=>{setDe(value);setPage(1);}}/>
+        <ReconciliationDateFilter label={tab==='banco'?'Extrato até':'Até'} value={ate} onChange={value=>{setAte(value);setPage(1);}}/>
         {tab==='cartoes'?cardFilterFields.map(([field,label,all])=><label key={field}>{label}
             <select aria-label={label} value={cardFilters[field]} onChange={e=>{setCardFilters({...cardFilters,[field]:e.target.value});setPage(1);}}>
                 <option value="">{all}</option>

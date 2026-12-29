@@ -60,9 +60,18 @@ async function run(){
        .map(c=>({...c,status:'aprovada',liquido_centavos:'5800',bruto_centavos:'6000',alocado:'0',revisao:false,alertas:[],situacao:'Aguardando depósito'}))});
      }
      const busca=u.searchParams.get('busca_extrato')||'';
-     const movimentos=fixtures.map((c,i)=>({id:c.id,banco_id:banks[0],data:c.data,descricao:'Repasse de busca '+i,valor_centavos:'5800',disponivel:'5800',revisao:false}))
+     const movimentos=fixtures.map((c,i)=>{
+      const valor=i===25?'1467':i===31?'9700':'5800';
+      return {id:c.id,banco_id:banks[0],data:c.data,descricao:'Repasse de busca '+i,valor_centavos:valor,disponivel:valor,revisao:false};
+     })
       .filter(m=>m.descricao.includes(busca));
-     return route.fulfill({json:{filtros_cartoes:cardFilters,movimentos:movimentos.slice(inicio,inicio+50),financeiros:[],sugestoes:{},sugestoes_cartoes:{},indicadores:{total:movimentos.length,conciliados:0,pendentes:movimentos.length,pendente_centavos:'0',revisao:0}}});
+     const single={...cardCandidates[0],id:'sugestao-avulsa',estabelecimento:'sugestão avulsa',prevista:null,motivo:'Prazo não identificado',disponivel:1467};
+     const missing={...cardCandidates[1],estabelecimento:'sugestão fora da página'};
+     const sugestoes_cartoes={
+      'busca-cartao-25':[{id:single.id,cartoes:[single],valor_centavos:1467,pontos:90,confianca:'Alta confiança',motivos:[],busca_limitada:false}],
+      'busca-cartao-31':[{id:'grupo',cartoes:[fixtures[15],missing],valor_centavos:9700,pontos:90,confianca:'Alta confiança',motivos:[],busca_limitada:false}],
+     };
+     return route.fulfill({json:{filtros_cartoes:cardFilters,movimentos:movimentos.slice(inicio,inicio+50),financeiros:[],sugestoes:{},sugestoes_cartoes,indicadores:{total:movimentos.length,conciliados:0,pendentes:movimentos.length,pendente_centavos:'0',revisao:0}}});
     }
     if(p==='/conciliacao/cartoes')return route.fulfill({json:cardLinked||company===companies[1]?[]:[otherCard,cardCandidates[0]].filter(c=>
      (['modalidade','bandeira','estabelecimento'] as const).every(field=>!u.searchParams.has(field)||u.searchParams.get(field)===c[field])
@@ -231,17 +240,16 @@ async function run(){
   assert.deepEqual(writes[0],{path:'/conciliacao/vinculos',company:companies[0],body:{alocacoes:[{movimento_id:movement,movimentacao_id:settlement,valor_centavos:5000}]}});
   await review.getByRole('button',{name:'Pular',exact:true}).click();
   await review.waitFor({state:'hidden'});
+  const cardListRequest=page.waitForRequest(r=>{
+   const url=new URL(r.url());
+   return url.pathname==='/conciliacao/cartoes'&&url.searchParams.get('modo')==='cartoes';
+  });
   await page.getByRole('tab',{name:'Conciliação de cartões',exact:true}).click();
   await page.getByRole('heading',{name:'Recebíveis das adquirentes'}).waitFor();
   assert.ok(await filtersBelowMovement());
   assert.equal(await filters.getByLabel(/Buscar|Situação/).count(),0);
-  const mostrar=page.getByRole('checkbox',{name:'Mostrar conciliados',exact:true});
-  assert.equal(await mostrar.isChecked(),false);
-  for(const marcado of [true,false]) {
-   const consulta=page.waitForRequest(r=>new URL(r.url()).pathname==='/conciliacao/cartoes');
-   await mostrar.setChecked(marcado);
-   assert.equal(new URL((await consulta).url()).searchParams.get('status'),marcado?'todos':'pendentes');
-  }
+  assert.equal(await page.getByRole('checkbox',{name:'Mostrar conciliados',exact:true}).count(),0);
+  assert.equal(new URL((await cardListRequest).url()).searchParams.get('status'),'pendentes');
   const datas=filters.locator('input[type=date]');
   const consultas:string[]=[];
   const registrar=(r:{url():string})=>{
@@ -301,6 +309,46 @@ async function run(){
   await receivables.fill('');
   await page.getByText('Rede · venda-busca-0',{exact:true}).waitFor();
   await page.getByText('Página 1 · Até 50 registros por lista',{exact:true}).waitFor();
+  const cardLists=page.locator('.recon-columns>section');
+  const movementCheck=(i:number)=>page.getByRole('checkbox',{name:'Selecionar movimento Repasse de busca '+i,exact:true});
+  const receivableCheck=(name:string)=>cardLists.last().getByRole('checkbox',{name:'Selecionar recebível '+name,exact:true});
+  const rowOrder=(list:number)=>cardLists.nth(list).locator('article.recon-row input[type=checkbox]').evaluateAll(inputs=>inputs.map(input=>input.getAttribute('aria-label')));
+  const defaultMovements=await rowOrder(0), defaultCards=await rowOrder(1);
+  async function assertListScroll(list:number){
+   await page.waitForFunction(index=>{
+    const target=document.querySelectorAll('.recon-columns>section')[index];
+    const header=document.querySelector('.topbar');
+    return target&&header&&Math.abs(target.getBoundingClientRect().top-header.getBoundingClientRect().bottom)<=2;
+   },list,{timeout:5000});
+  }
+  for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
+   await page.setViewportSize(viewport);
+   const cardsScrollTarget=viewport.width===390?1:0;
+   await movementCheck(31).check();
+   await assertListScroll(0);
+   await movementCheck(25).check();
+   assert.deepEqual((await rowOrder(0)).slice(0,3),[defaultMovements[25],defaultMovements[31],defaultMovements[0]]);
+   await movementCheck(31).uncheck();
+   await receivableCheck('venda-busca-31').check();
+   await assertListScroll(cardsScrollTarget);
+   await receivableCheck('venda-busca-25').check();
+   assert.deepEqual((await rowOrder(1)).slice(0,3),['Selecionar recebível venda-busca-25','Selecionar recebível venda-busca-31',defaultCards[0]]);
+   await receivableCheck('venda-busca-31').uncheck();
+   assert.deepEqual((await rowOrder(1)).slice(1),defaultCards.filter(label=>label!=='Selecionar recebível venda-busca-25'));
+   await movementCheck(25).uncheck();
+   assert.deepEqual(await rowOrder(0),defaultMovements);
+   assert.deepEqual(await rowOrder(1),defaultCards,'alterar seleção do extrato limpa os recebíveis');
+   for(const [movementIndex,expectedCards] of [[25,['sugestão avulsa']],[31,['venda-busca-15','sugestão fora da página']]] as const){
+    const row=cardLists.first().locator('article.recon-row').filter({has:movementCheck(movementIndex)});
+    if(movementIndex===25)assert.match(await row.innerText(),/Alta confiança · 90 pontos · Rede · 1 recebível · R\$\s*14,67\s*Prazo não identificado/);
+    await row.getByRole('button',{name:'Revisar sugestão de cartões',exact:true}).click();
+    await assertListScroll(cardsScrollTarget);
+    assert.equal((await rowOrder(0))[0],defaultMovements[movementIndex]);
+    assert.deepEqual((await rowOrder(1)).slice(0,expectedCards.length),expectedCards.map(name=>'Selecionar recebível '+name));
+    for(const name of expectedCards)assert.ok(await receivableCheck(name).isChecked(),'recebível sugerido selecionado uma única vez');
+    await movementCheck(movementIndex).uncheck();
+   }
+  }
   await page.setViewportSize({width:390,height:844});
   for(const searchbox of [cardStatement,receivables]){
    assert.ok(await searchbox.evaluate(input=>{const box=input.getBoundingClientRect();return box.left>=0&&box.right<=window.innerWidth&&box.height<=44;}));

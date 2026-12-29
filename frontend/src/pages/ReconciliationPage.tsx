@@ -1,5 +1,5 @@
 import { DateInput } from "../components/DateInput";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Company, ComboboxColumn } from '../types';
 import { Combobox } from '../components/Combobox';
 import { Icon, IconLabel } from '../components/Icon';
@@ -105,7 +105,6 @@ function Workspace({company}:{company:Company}) {
     const [loadedQuery,setLoadedQuery]=useState('');
     const [tab,setTab]=useState('banco'),[modal,setModal]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
     const [de,setDe]=useState(''),[ate,setAte]=useState(''),[search,setSearch]=useState(''),[status,setStatus]=useState('pendentes'),[page,setPage]=useState(1);
-    const [mostrarConciliados,setMostrarConciliados]=useState(false);
     const [cardFilters,setCardFilters]=useState({modalidade:'',bandeira:'',estabelecimento:''});
     const [financialPeriod,setFinancialPeriod]=useState<{de:string;ate:string}|null>(null);
     const [financialType,setFinancialType]=useState('');
@@ -115,6 +114,8 @@ function Workspace({company}:{company:Company}) {
     const [receivablesSearch,setReceivablesSearch]=useState('');
     const [banks,setBanks]=useState<string[]|null>(()=>{try{return JSON.parse(sessionStorage.getItem('conc-bancos:'+company.id)||'null');}catch{return null;}});
     const [movements,setMovements]=useState<string[]>([]),[selected,setSelected]=useState<Record<string,number>>({});
+    const statementList=useRef<HTMLElement>(null),receivablesList=useRef<HTMLElement>(null);
+    const [listScroll,setListScroll]=useState<{target:'statement'|'receivables'}|null>(null);
     const [reviewMode,setReviewMode]=useState('rapido'),[fastSelected,setFastSelected]=useState<string[]>([]);
     const [review,setReview]=useState<{key:string;skipped:string[]}|null>(null);
     const [cardSummary,setCardSummary]=useState<Record<string,string|number>>({});
@@ -145,7 +146,7 @@ function Workspace({company}:{company:Company}) {
     const listQuery=new URLSearchParams(query);
     if(tab==='cartoes')query.set('status','todos');
     const summaryQuery=query.toString();
-    if(tab==='cartoes'&&!mostrarConciliados)query.set('status','pendentes');
+    if(tab==='cartoes')query.set('status','pendentes');
     const activeStatementSearch=tab==='cartoes'?cardStatementSearch:statementSearch;
     const activeRecordSearch=tab==='cartoes'?receivablesSearch:financialSearch;
     if((tab==='banco'||tab==='cartoes')&&activeStatementSearch.trim())listQuery.set('busca_extrato',activeStatementSearch);
@@ -186,9 +187,21 @@ function Workspace({company}:{company:Company}) {
         if(!digitando)carregar();
         return()=>{active=false;window.clearTimeout(timer);version.current++;};
     },[refresh,company.data_inicio_conciliacao,de,ate,search,activeStatementSearch,activeRecordSearch]);
+    useLayoutEffect(()=>{
+        if(!listScroll)return;
+        const target=listScroll.target==='receivables' && window.matchMedia('(max-width: 850px)').matches
+            ?receivablesList.current:statementList.current;
+        if(!target)return;
+        const headerHeight=target.closest('.main-area')?.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
+        window.scrollTo({top:window.scrollY+target.getBoundingClientRect().top-headerHeight,behavior:'instant'});
+    },[listScroll]);
     async function run(fn:()=>Promise<void>) {if(working.current)return;working.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message);}finally{working.current=false;setBusy(false);}}
     const toggleBank=(id:string)=>{const current=banks??dados!.bancos.map(b=>b.id);const next=current.includes(id)?current.filter(x=>x!==id):[...current,id];setBanks(next);sessionStorage.setItem('conc-bancos:'+company.id,JSON.stringify(next));setPage(1);};
     const currentMovement=listing?.movimentos.find(m=>m.id===movements[0]);
+    const statementMovements=listing?.movimentos ?? [];
+    const orderedMovements=tab==='cartoes' && movements.length
+        ?[...statementMovements].sort((a,b)=>Number(movements.includes(b.id))-Number(movements.includes(a.id)))
+        :statementMovements;
     const selectedFirst=(a:string,b:string)=>Number(b in selected)-Number(a in selected);
     const reviewedFinancial=financialReview?.movimentoId===currentMovement?.id?financialReview?.registro:null;
     const rightFinancials=[...new Map([...(listing?.financeiros||[]),...(reviewedFinancial?[reviewedFinancial]:[])].map(f=>[f.origem+':'+f.id,f])).values()]
@@ -198,7 +211,7 @@ function Workspace({company}:{company:Company}) {
         ...cards.map(card=>({id:card.id,data:card.data,card,suggestion:null})),
         ...suggestedCards.filter(c=>!cards.some(row=>row.id===c.id)).map(suggestion=>({id:suggestion.id,data:suggestion.data,card:null,suggestion})),
     ];
-    rightCards.sort((a,b)=>b.data.localeCompare(a.data)||a.id.localeCompare(b.id));
+    rightCards.sort((a,b)=>selectedFirst('cartoes:'+a.id,'cartoes:'+b.id)||b.data.localeCompare(a.data)||a.id.localeCompare(b.id));
     function alocarCartao(id:string, saldo:number) {
         const chave='cartoes:'+id;
         return chave in selected && <label className="recon-partial">Alocar (R$)
@@ -249,7 +262,11 @@ function Workspace({company}:{company:Company}) {
         if(!item.financial&&!item.card){setNotice('Atualize a lista para carregar os dados desta sugestão.');return;}
         setError('');setMovements([item.movement.id]);
         if(item.financial){setFinancialReview({movimentoId:item.movement.id,registro:item.financial});setSelected(item.financial.origem==='lancamentos'?{}:{[item.financial.origem+':'+item.financial.id]:Number(item.financial.disponivel)});}
-        if(item.card){setCardSuggestion({movimento:item.movement,sugestao:item.card});setSelected(Object.fromEntries(item.card.cartoes.map(c=>['cartoes:'+c.id,c.disponivel])));}
+        if(item.card){
+            setListScroll({target:'receivables'});
+            setCardSuggestion({movimento:item.movement,sugestao:item.card});
+            setSelected(expectedReview(item));
+        }
     }
     function openReview() {
         setError('');setFastSelected([]);setReviewMode('rapido');setReview(allReviews[0]?{key:allReviews[0].key,skipped:[]}:null);setModal('review');
@@ -309,6 +326,21 @@ function Workspace({company}:{company:Company}) {
         await refresh();
     }
     function quickOpen(m:Movement,f?:Financial){setQuick(m);setPending(f??null);setPayment('');setPlan('');setExpanded(false);setModal('quick');}
+    function toggleMovement(id:string) {
+        if(tab==='cartoes'&&!movements.includes(id))setListScroll({target:'statement'});
+        setMovements(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id]);
+        setSelected({});
+    }
+    function toggleCard(id:string,available:number) {
+        const key='cartoes:'+id;
+        if(!(key in selected))setListScroll({target:'receivables'});
+        setSelected(current=>{
+            const next={...current};
+            if(key in next)delete next[key];
+            else next[key]=available;
+            return next;
+        });
+    }
     const toggleFinancial=(f:Financial)=>{const key=f.origem+':'+f.id;setSelected(s=>{const next={...s};if(key in next)delete next[key];else next[key]=Number(f.disponivel);return next;});};
     const close=()=>{if(!busy){setModal('');setReview(null);setQuick(null);setCardSuggestion(null);}};
     const changed=async()=>{await refresh();};
@@ -368,7 +400,7 @@ function Workspace({company}:{company:Company}) {
         {filters}
         </>}
         {(tab==='banco'||tab==='cartoes')&&<>
-        <div className="recon-columns"><section className="panel">
+        <div className="recon-columns"><section className="panel" ref={statementList}>
             <div className="recon-list-heading">
             <ReconciliationHelp key={tab} as="h2" title="Movimentações do extrato" helpLabel="como são calculados os pontos?">
                 <ReconciliationScoreHelp cards={tab==='cartoes'} toleranceDays={dados?.config.dias_tolerancia}/>
@@ -380,8 +412,8 @@ function Workspace({company}:{company:Company}) {
                 }}/>
             </div>
             {listing&&<>
-            <p className="muted recon-order">Movimentações mais recentes primeiro</p>{listing.movimentos.map(m=><article key={m.id} className={`recon-row ${movements.includes(m.id)?'selected':''}`}>
-            <label className="recon-check"><input type="checkbox" aria-label={'Selecionar movimento '+m.descricao} checked={movements.includes(m.id)} onChange={()=>{setMovements(s=>s.includes(m.id)?s.filter(id=>id!==m.id):[...s,m.id]);setSelected({});}}/><span><b>{m.descricao}</b><small>{date(m.data)} · {bankText(m.banco_id)}</small></span><strong className={Number(m.valor_centavos)>0?'recon-positive':'recon-negative'}>{money(m.valor_centavos)}</strong></label>
+            <p className="muted recon-order">{tab==='cartoes'&&movements.length>0?'Selecionados no topo para conferir o vínculo':'Movimentações mais recentes primeiro'}</p>{orderedMovements.map(m=><article key={m.id} className={`recon-row ${movements.includes(m.id)?'selected':''}`}>
+            <label className="recon-check"><input type="checkbox" aria-label={'Selecionar movimento '+m.descricao} checked={movements.includes(m.id)} onChange={()=>toggleMovement(m.id)}/><span><b>{m.descricao}</b><small>{date(m.data)} · {bankText(m.banco_id)}</small></span><strong className={Number(m.valor_centavos)>0?'recon-positive':'recon-negative'}>{money(m.valor_centavos)}</strong></label>
             <div className="recon-row-foot"><span>{Number(m.disponivel)===0?'Conciliado':Number(m.disponivel)<Math.abs(Number(m.valor_centavos))?'Parcial':'Pendente'}{m.revisao?' · Revisar identidade':''} · Restante {money(m.disponivel)}</span><div className="recon-actions"><button type="button" className="text-button recon-ignore-button" aria-expanded={ignoreOpen===m.id} aria-controls={"ignorar-"+m.id} onClick={()=>setIgnoreOpen(ignoreOpen===m.id?null:m.id)}>{m.ignorado_motivo?'Reabrir':'Ignorar'}</button>{Number(m.disponivel)>0&&<button className="text-button" onClick={()=>quickOpen(m)}>Lançar</button>}</div></div>
             {tab==='banco'&&(listing.sugestoes[m.id]||[]).slice(0,3).map(s=><div className="recon-suggestion" key={s.origem+s.id}><span title={s.motivos.join(' · ')}>{s.confianca} · {s.pontos} pontos · {s.registro?.descricao||listing.financeiros.find(f=>f.id===s.id)?.descricao||'Correspondência sugerida'}</span><button className="text-button" disabled={busy} onClick={()=>{const key=m.id+':'+s.origem+':'+s.id;if(inlineReady(key))void run(()=>linkInline(key));else selectReview(key);}}>{inlineReady(m.id+':'+s.origem+':'+s.id)?'Vincular':'Revisar sugestão'}</button><button className="text-button" onClick={()=>void run(async()=>{await request('/sugestoes/rejeitar',{movimento_id:m.id,alvo_id:s.id,origem:s.origem});await refresh();})}>Rejeitar</button></div>)}
             {m.revisao&&<button className="text-button" onClick={()=>void run(async()=>{if(await ask({title:'Identidade revisada?',message:'Confirme que o movimento é legítimo e distinto dos demais registros. A revisão será auditada.',confirmLabel:'Confirmar revisão'})){await request(`/movimentos/${m.id}/revisar`,{motivo:'Identidade e arquivo original conferidos pelo usuário'});await refresh();}})}>Confirmar revisão de identidade</button>}
@@ -390,7 +422,7 @@ function Workspace({company}:{company:Company}) {
             <details className="recon-ignore-form" id={"ignorar-"+m.id} open={ignoreOpen===m.id}><summary hidden>Justificativa</summary>{m.ignorado_motivo&&<p>{m.ignorado_motivo}</p>}<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{await request(`/movimentos/${m.id}/${m.ignorado_motivo?'revisar':'ignorar'}`,{motivo:f.get('motivo')});await refresh();});}}><label className="form-field">Justificativa<input name="motivo" required minLength={5} maxLength={1000}/></label><button className="button button-secondary" disabled={busy}>{m.ignorado_motivo?'Reabrir movimento':'Confirmar ignorar'}</button></form></details>
         </article>)}{tab==='cartoes'&&listing.busca_limitada&&<p className="inline-error">Busca limitada. Confira as sugestões manualmente ou reduza o período.</p>}{!listing.movimentos.length&&<div className="recon-empty">{activeStatementSearch.trim()?'Nenhum movimento corresponde à busca e aos filtros.':'Nenhum movimento neste filtro. Importe um extrato em Gerenciar anexos.'}</div>}
             </>}</section>
-        <section className="panel">
+        <section className="panel" ref={receivablesList}>
             <div className="recon-list-heading">
             <ReconciliationHelp key={tab} as="h2" title={tab==='banco'?'Registros do Financeiro':'Recebíveis das adquirentes'}>
                 {tab==='banco'?<>
@@ -410,10 +442,6 @@ function Workspace({company}:{company:Company}) {
                 }}/>
             </div>
             {listing&&<>
-            {tab==='cartoes'&&<label className="recon-check">
-                <input type="checkbox" checked={mostrarConciliados} onChange={e=>{setMostrarConciliados(e.target.checked);setPage(1);}}/>
-                Mostrar conciliados
-            </label>}
             {tab==='banco'&&<FinancialPeriodFilter period={listing.periodo_financeiro} custom={financialPeriod}
                 minimum={dados.config.data_inicio_conciliacao} onChange={period=>{setFinancialPeriod(period);setPage(1);}}/>}
             {tab==='banco'&&(Object.keys(selected).length>0||reviewedFinancial)&&<p className="muted recon-order">Selecionados no topo para conferir o vínculo</p>}
@@ -421,10 +449,10 @@ function Workspace({company}:{company:Company}) {
             <label className="recon-check"><input type="checkbox" aria-label={'Selecionar registro '+f.descricao} disabled={f.origem==='lancamentos'||!Number(f.disponivel)} checked={f.origem+':'+f.id in selected} onChange={()=>toggleFinancial(f)}/><span><b>{f.descricao}</b><small>{f.tipo==='pagar'?'A pagar':'A receber'} · {f.origem==='lancamentos'?'Pendente':'Baixa '+date(f.data)} · Venc. {date(f.vencimento)}</small><small>{bankText(f.banco_id)} · {f.forma_pagamento||'Sem baixa'}</small></span><strong className={f.tipo==='pagar'?'recon-negative':'recon-positive'}>{money(f.disponivel)}</strong></label>
             {f.origem==='lancamentos'&&<button className="text-button" disabled={!currentMovement} onClick={()=>currentMovement&&quickOpen(currentMovement,f)}>Baixar e conciliar</button>}
             {f.origem+':'+f.id in selected&&<label className="recon-partial">Alocar (R$)<input type="number" min="0.01" step="0.01" max={Number(f.disponivel)/100} value={selected[f.origem+':'+f.id]/100} onChange={e=>setSelected({...selected,[f.origem+':'+f.id]:Math.round(Number(e.target.value)*100)})}/></label>}
-        </article>):rightCards.map(({card:c,suggestion})=>c?<article className={`recon-row ${'cartoes:'+c.id in selected?'selected':''}`} key={c.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+c.estabelecimento} disabled={c.revisao||c.status!=='aprovada'||Number(c.alocado)>=Number(c.liquido_centavos)} checked={'cartoes:'+c.id in selected} onChange={()=>setSelected(s=>{const n={...s};if('cartoes:'+c.id in n)delete n['cartoes:'+c.id];else n['cartoes:'+c.id]=Number(c.liquido_centavos)-Number(c.alocado);return n;})}/><span><b>{c.adquirente} · {c.estabelecimento}</b><small>{date(c.data)} · {c.bandeira} · {modalidadeRecebivel(c)}</small><small>{['Atrasado','Aguardando depósito','Data não identificada'].includes(c.situacao)?'':c.situacao+' · '}{c.prevista?'Previsto':c.estimada?'Estimativa':'Previsão'} {date(c.prevista||c.estimada||null)}</small>
+        </article>):rightCards.map(({card:c,suggestion})=>c?<article className={`recon-row ${'cartoes:'+c.id in selected?'selected':''}`} key={c.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+c.estabelecimento} disabled={c.revisao||c.status!=='aprovada'||Number(c.alocado)>=Number(c.liquido_centavos)} checked={'cartoes:'+c.id in selected} onChange={()=>toggleCard(c.id,Number(c.liquido_centavos)-Number(c.alocado))}/><span><b>{c.adquirente} · {c.estabelecimento}</b><small>{date(c.data)} · {c.bandeira} · {modalidadeRecebivel(c)}</small><small>{['Atrasado','Aguardando depósito','Data não identificada'].includes(c.situacao)?'':c.situacao+' · '}{c.prevista?'Previsto':c.estimada?'Estimativa':'Previsão'} {date(c.prevista||c.estimada||null)}</small>
             <small>Prazo: {c.prazo||'Não identificado'}{c.parcelas?' · '+c.parcelas+'x':''}</small></span><strong>{money(c.liquido_centavos)}</strong></label>
             <p>Recebido: {money(c.alocado)} · Saldo: {money(Number(c.liquido_centavos)-Number(c.alocado))}</p>
-            {alocarCartao(c.id,Number(c.liquido_centavos)-Number(c.alocado))}<p>Bruto {money(c.bruto_centavos)} · Taxas {money(c.taxas_centavos)} · Contabilizadas {money(c.taxas_contabilizadas)}</p><p>MDR: {money(c.mdr_centavos)} · Antecipação: {money(c.antecipacao_centavos)} · Contrato: {c.conferencia_contratual}</p>{c.alertas.map((a,i)=><p className={c.revisao?'recon-negative':'muted'} key={i}>{a}</p>)}</article>:suggestion?<article className={`recon-row ${'cartoes:'+suggestion.id in selected?'selected':''}`} key={suggestion.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+suggestion.estabelecimento} checked={'cartoes:'+suggestion.id in selected} onChange={()=>setSelected(current=>{const next={...current};if('cartoes:'+suggestion.id in next)delete next['cartoes:'+suggestion.id];else next['cartoes:'+suggestion.id]=suggestion.disponivel;return next;})}/><span><b>{suggestion.adquirente} · {suggestion.estabelecimento}</b><small>{date(suggestion.data)} · {suggestion.bandeira} · {modalidadeRecebivel(suggestion)}</small><small>{suggestion.motivo||"Recebível da sugestão"} · {suggestion.prazo||date(suggestion.prevista)}</small></span><strong>{money(suggestion.disponivel)}</strong></label>
+            {alocarCartao(c.id,Number(c.liquido_centavos)-Number(c.alocado))}<p>Bruto {money(c.bruto_centavos)} · Taxas {money(c.taxas_centavos)} · Contabilizadas {money(c.taxas_contabilizadas)}</p><p>MDR: {money(c.mdr_centavos)} · Antecipação: {money(c.antecipacao_centavos)} · Contrato: {c.conferencia_contratual}</p>{c.alertas.map((a,i)=><p className={c.revisao?'recon-negative':'muted'} key={i}>{a}</p>)}</article>:suggestion?<article className={`recon-row ${'cartoes:'+suggestion.id in selected?'selected':''}`} key={suggestion.id}><label className="recon-check"><input type="checkbox" aria-label={'Selecionar recebível '+suggestion.estabelecimento} checked={'cartoes:'+suggestion.id in selected} onChange={()=>toggleCard(suggestion.id,suggestion.disponivel)}/><span><b>{suggestion.adquirente} · {suggestion.estabelecimento}</b><small>{date(suggestion.data)} · {suggestion.bandeira} · {modalidadeRecebivel(suggestion)}</small><small>{suggestion.motivo||"Recebível da sugestão"} · {suggestion.prazo||date(suggestion.prevista)}</small></span><strong>{money(suggestion.disponivel)}</strong></label>
             {alocarCartao(suggestion.id,suggestion.saldo??suggestion.disponivel)}</article>:null)}
         {!(tab==='banco'?rightFinancials:rightCards).length&&<p className="recon-empty">Nenhum registro neste período e filtro.</p>}
             </>}

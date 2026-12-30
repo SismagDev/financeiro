@@ -68,7 +68,7 @@ export const resources: Resource[] = [
             { name: "razao_social", label: "Razão social", wide: true },
             { name: "documento", label: "CPF ou CNPJ", icon: "document" },
             { name: "celular", label: "Celular" },
-            { name: "email", label: "E-mail", type: "email", maxLength: 254 },
+            { name: "email", label: "E-mail", type: "email", maxLength: 254, wide: true },
             { name: "endereco", label: "Endereço", wide: true, maxLength: 500 },
             { name: "responsavel_nome", label: "Nome do responsável", icon: "users" },
             { name: "responsavel_cpf", label: "CPF do responsável", icon: "document", maxLength: 14 },

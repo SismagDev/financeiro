@@ -8,7 +8,7 @@ import { personCreateSchema, personPatchSchema, savePerson } from "./pessoas.ser
 
 const schema = {
     table: "pessoas",
-    fields: ["nome", "celular", "documento", "cliente", "fornecedor", "ativo", "observacoes",
+    fields: ["nome", "celular", "email", "documento", "cliente", "fornecedor", "ativo", "observacoes",
         "razao_social", "endereco", "responsavel_nome", "responsavel_cpf"],
     searchFields: ["nome", "celular", "documento"],
     create: personCreateSchema,

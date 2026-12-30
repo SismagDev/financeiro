@@ -13,6 +13,8 @@ const extraFields = {
 };
 export const personCreateSchema = z.object({
     nome: text(), celular: z.string().trim().max(50).nullable().optional(),
+    email: z.string().trim().nullable().transform(value => value || null)
+        .pipe(z.email("Informe um e-mail válido").max(254).nullable()).optional(),
     documento: z.string().trim().max(50).nullable().optional(),
     cliente: z.boolean().optional(), fornecedor: z.boolean().optional(), ativo: z.boolean().optional(),
     ...extraFields,

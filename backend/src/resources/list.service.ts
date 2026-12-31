@@ -21,6 +21,7 @@ export const listShape = {
     mostrar_em_aberto: bool, mostrar_pagos: bool,
     mostrar_recebimentos: bool, mostrar_pagamentos: bool,
     forma_pagamento_id: z.string().uuid().optional(),
+    planos: z.string().transform(value => value.split(",")).pipe(z.array(z.union([z.string().uuid(), z.literal("sem")]))).optional(),
     unificadas: z.literal("true").optional(), resumo: z.enum(["dashboard", "alertas"]).optional(),
     opcoes: z.enum(["true", "descricoes"]).optional(),
 };
@@ -137,6 +138,12 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
     if (settlements) {
         if (query.mostrar_recebimentos === false) clauses.push("origem <> 'recebimentos'");
         if (query.mostrar_pagamentos === false) clauses.push("origem <> 'movimentacoes'");
+    }
+    if (launches && query.planos?.length) {
+        const idsPlanos = query.planos.filter(id => id !== "sem");
+        const conditions = idsPlanos.length ? [`plano_conta_id = ANY(${param(idsPlanos)}::uuid[])`] : [];
+        if (query.planos.includes("sem")) conditions.push("plano_conta_id IS NULL");
+        clauses.push(`(${conditions.join(" OR ")})`);
     }
     if (query.forma_pagamento_id) clauses.push(launches
         ? `EXISTS (SELECT 1 FROM (${settlementsSql()}) s WHERE s.lancamento_id = base.id AND s.empresa_id = base.empresa_id AND s.forma_pagamento_id = ${param(query.forma_pagamento_id)})`

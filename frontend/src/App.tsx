@@ -10,7 +10,7 @@ import { ReportButton } from "./components/ReportButton";
 import { companyRows, toggleCompany } from "./utils/companies";
 import { netAmount, remainingAmount, settlementPrincipal } from "./utils/accounts";
 import { accountFormSnapshot, cloneAccountValues } from "./utils/account-form";
-import { accountColumns, accountOption, bankColumns, bankOption, paymentColumns, paymentLabel, paymentOption } from "./utils/combobox-options";
+import { accountColumns, accountOption, bankColumns, bankOption, paymentColumns, paymentLabel, paymentOption, planOption } from "./utils/combobox-options";
 import { useModalScrollLock } from "./hooks/useModalScrollLock";
 import { Icon, IconLabel } from "./components/Icon";
 import { baixasResource, pageFromPath, pagePaths, resources } from "./data/resources";
@@ -268,6 +268,7 @@ function App({ logout }: { logout: () => void }) {
         return () => document.removeEventListener("fullscreenchange", updateFullscreen);
     }, [fullscreenAvailable]);
     const [lancamentoFilters, setLancamentoFilters] = useState<{
+        planos: string[];
         formaPagamento: string;
         mostrarEmAberto: boolean;
         dataInicial: string;
@@ -276,6 +277,7 @@ function App({ logout }: { logout: () => void }) {
         tipo: "todos" | "pagar" | "receber";
     }>(() => ({
         ...initialPeriod,
+        planos: [],
         formaPagamento: "",
         mostrarEmAberto: true,
         mostrarPagos: false,
@@ -359,6 +361,7 @@ function App({ logout }: { logout: () => void }) {
         const chosen = selected[0] || list[0] || null;
         setSelectedCompanyIds(selected.length ? selected.map(item => item.id) : chosen ? [chosen.id] : []);
         setCompanyFilter("");
+        setLancamentoFilters(current => ({ ...current, planos: [] }));
         activeCompanyId.current = chosen?.id ?? null;
         setCompany(chosen);
         if (chosen) localStorage.setItem("fluxo-company", chosen.id);
@@ -399,6 +402,7 @@ function App({ logout }: { logout: () => void }) {
             params.set("mostrar_em_aberto", String(lancamentoFilters.mostrarEmAberto));
             params.set("mostrar_pagos", String(lancamentoFilters.mostrarPagos));
             if (lancamentoFilters.tipo !== "todos") params.set("tipo", lancamentoFilters.tipo);
+            if (lancamentoFilters.planos.length) params.set("planos", lancamentoFilters.planos.join(","));
             if (lancamentoFilters.formaPagamento) params.set("forma_pagamento_id", lancamentoFilters.formaPagamento);
             if (lancamentoFilters.dataInicial) params.set("data_inicial", lancamentoFilters.dataInicial);
             if (lancamentoFilters.dataFinal) params.set("data_final", lancamentoFilters.dataFinal);
@@ -488,11 +492,18 @@ function App({ logout }: { logout: () => void }) {
         if (source === "lancamentos") return { options: rows.map(row => accountOption(row)), columns: accountColumns, hasMore };
         if (key === "bancos") return { options: rows.map(bankOption), columns: bankColumns, hasMore };
         if (key === "formas") return { options: rows.map(row => paymentOption(row)), columns: paymentColumns, hasMore };
+        if (key === "planos") return { options: rows.map(row => planOption(row, ids.length > 1)), hasMore };
         const options: [string, string][] = rows.map(row => [String(descriptions ? String(row.descricao).trim() : row.id), String(row.nome || row.descricao || "Sem descrição")]);
         return { options, hasMore };
     }, []);
     const loadFormOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, formCompanyId ? [formCompanyId] : [], formVersion.current), [fetchOptions, formCompanyId]);
-    const loadFilterOptions: OptionLoader = useCallback((source, query, nextPage) => fetchOptions(source, query, nextPage, scopeKey ? scopeKey.split(",") : [], formVersion.current), [fetchOptions, scopeKey]);
+    const loadFilterOptions: OptionLoader = useCallback(async (source, query, nextPage) => {
+        const result = await fetchOptions(source, query, nextPage, scopeKey ? scopeKey.split(",") : [], formVersion.current);
+        if ((source === "planos" || source.startsWith("planos:")) && nextPage === 1 && "sem plano de contas".includes(query.trim().toLowerCase())) {
+            result.options.unshift(["sem", "Sem plano de contas"]);
+        }
+        return result;
+    }, [fetchOptions, scopeKey]);
     const loadValeOptions = useCallback((source: string, query: string, nextPage: number, ids: string[]) =>
         fetchOptions(source, query, nextPage, ids, formVersion.current), [fetchOptions]);
     const loadQuickSettlementOptions = useCallback((row: Row): OptionLoader => (source, query, nextPage) =>
@@ -551,7 +562,7 @@ function App({ logout }: { logout: () => void }) {
         setLoadedCompanyId(null); setNotificationsOpen(false);
         setModal(null); setSelectedRow(null); setSettlementOverlay(false);
         if (companyFilter && !ids.includes(companyFilter)) setCompanyFilter("");
-        setLancamentoFilters(current => ({ ...current, formaPagamento: "" }));
+        setLancamentoFilters(current => ({ ...current, formaPagamento: "", planos: [] }));
         setSettlementFilters(current => ({ ...current, formaPagamento: "" }));
         setCashFilters(current => ({ ...current, banco: "", formaPagamento: "" }));
         localStorage.setItem("fluxo-companies:" + user?.id, JSON.stringify(ids));
@@ -560,7 +571,7 @@ function App({ logout }: { logout: () => void }) {
     function changeCompanyFilter(id: string) {
         if (page === "caixa") setPagination({ key: "", page: 1 });
         setCompanyFilter(id);
-        setLancamentoFilters(current => ({ ...current, formaPagamento: "" }));
+        setLancamentoFilters(current => ({ ...current, formaPagamento: "", planos: [] }));
         setSettlementFilters(current => ({ ...current, formaPagamento: "" }));
     }
 
@@ -1281,6 +1292,8 @@ function App({ logout }: { logout: () => void }) {
                                 personFilters={page === "pessoas" ? personFilters : undefined}
                                 onPersonFiltersChange={page === "pessoas" ? setPersonFilters : undefined}
                                 paymentForms={dashboardData.formas || []}
+                                plans={dashboardData.planos || []}
+                                planScope={scopeKey}
                                 onCreate={tipo => {
                                     setSelectedRow(null);
                                     setModal("create", tipo);

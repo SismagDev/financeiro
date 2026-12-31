@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { pool } from "../src/db";
-import { buildList, listRecords } from "../src/resources/list.service";
+import { buildList, listRecords, listSchema } from "../src/resources/list.service";
 import { listUsers } from "../src/admin/admin.service";
 
 const company = "11111111-1111-4111-8111-111111111111";
 const forms = { table: "formas_pagamento", fields: ["descricao", "tipo", "banco_id", "ativo"] };
 const originalQuery = pool.query;
 after(() => { pool.query = originalQuery; });
+
+test("contas combinam planos e ausência de plano sem ignorar empresa ou tipo", () => {
+    const config = { table: "lancamentos", fields: ["tipo", "data_vencimento"] };
+    const ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+    const query = listSchema.parse({ planos: [...ids, "sem"].join(",") });
+    const result = buildList(config, query, [company], { tipo: "pagar" });
+    assert.match(result.source, /l.empresa_id = ANY\(\$1::uuid\[\]\)/);
+    assert.equal(result.where, "tipo = $2 AND (plano_conta_id = ANY($3::uuid[]) OR plano_conta_id IS NULL)");
+    assert.deepEqual(result.values, [[company], "pagar", ids]);
+    assert.equal(buildList(config, { planos: ["sem"] }, [company]).where, "(plano_conta_id IS NULL)");
+    assert.equal(buildList(config, {}, [company]).where, "TRUE");
+    assert.equal(listSchema.safeParse({ planos: "sem,invalido" }).success, false);
+});
 
 test("contas priorizam vencimento e depois tipo e mantêm desempates ao ordenar outra coluna antes da paginação", async () => {
     const config = { table: "lancamentos", fields: ["tipo", "data_vencimento", "pessoa_id", "descricao", "num_doc", "valor"] };

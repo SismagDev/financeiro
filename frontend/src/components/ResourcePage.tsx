@@ -1,5 +1,5 @@
 import { DateInput } from "./DateInput";
-import { paymentColumns, paymentOption } from "../utils/combobox-options";
+import { paymentColumns, paymentOption, planOption } from "../utils/combobox-options";
 import "./ResourcePage.css";
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -15,6 +15,7 @@ import type { Company, ListMeta, OptionLoader, Resource, Row } from "../types";
 import { accountDueUrgency, netAmount } from "../utils/accounts";
 
 type Filters = {
+    planos: string[];
     formaPagamento: string;
     mostrarEmAberto: boolean;
     dataInicial: string;
@@ -64,6 +65,8 @@ type Props = {
     personFilters?: { mostrarClientes: boolean; mostrarFornecedores: boolean };
     onPersonFiltersChange?: (filters: { mostrarClientes: boolean; mostrarFornecedores: boolean }) => void;
     paymentForms: Row[];
+    plans: Row[];
+    planScope: string;
     dateFilters?: DateFilters;
     onDateFiltersChange?: (filters: DateFilters) => void;
 };
@@ -96,6 +99,8 @@ export function ResourcePage({
     personFilters,
     onPersonFiltersChange,
     paymentForms,
+    plans,
+    planScope,
     dateFilters,
     onDateFiltersChange,
 }: Props) {
@@ -204,7 +209,7 @@ export function ResourcePage({
     }
     const hasFilters = Boolean((personFilters && (!personFilters.mostrarClientes || !personFilters.mostrarFornecedores)) || search || dateFilters?.dataInicial || dateFilters?.dataFinal || dateFilters?.formaPagamento ||
         (dateFilters && (!dateFilters.mostrarRecebimentos || !dateFilters.mostrarPagamentos)) ||
-        (lancamentoFilters && (lancamentoFilters.dataInicial || lancamentoFilters.dataFinal || lancamentoFilters.formaPagamento ||
+        (lancamentoFilters && (lancamentoFilters.planos.length || lancamentoFilters.dataInicial || lancamentoFilters.dataFinal || lancamentoFilters.formaPagamento ||
             lancamentoFilters.tipo !== "todos" || !lancamentoFilters.mostrarPagos || !lancamentoFilters.mostrarEmAberto)));
     const paginated = true;
     const page = meta.pagina;
@@ -312,10 +317,23 @@ export function ResourcePage({
                                     options={paymentForms.map(item => paymentOption(item))}
                                     onChange={formaPagamento => onLancamentoFiltersChange({ ...lancamentoFilters, formaPagamento })} />
                             </label>
+                            <label className="plan-filter">Plano de contas
+                                <Combobox key={planScope + lancamentoFilters.tipo} label="Filtrar por plano de contas"
+                                    placeholder="Todos" emptyLabel="Todos os planos"
+                                    source={lancamentoFilters.tipo === "todos" ? "planos" : `planos:${lancamentoFilters.tipo}`}
+                                    loadOptions={loadOptions}
+                                    options={[["sem", "Sem plano de contas"], ...plans.map(row => planOption(row, planScope.includes(",")))]}
+                                    multiple={{ values: lancamentoFilters.planos, onChange: planos => onLancamentoFiltersChange({ ...lancamentoFilters, planos }) }} />
+                            </label>
                             <label>Tipo
                                 <Combobox label="Tipo de conta" required value={lancamentoFilters.tipo}
                                     options={[["pagar", "A pagar"], ["receber", "A receber"], ["todos", "Todos"]]}
-                                    onChange={tipo => onLancamentoFiltersChange({ ...lancamentoFilters, tipo: (tipo || "todos") as Filters["tipo"] })} />
+                                    onChange={value => {
+                                        const tipo = (value || "todos") as Filters["tipo"];
+                                        const planos = lancamentoFilters.planos.filter(id => id === "sem" || tipo === "todos" ||
+                                            plans.some(plan => plan.id === id && (plan.tipo === "ambos" || plan.tipo === tipo)));
+                                        onLancamentoFiltersChange({ ...lancamentoFilters, tipo, planos });
+                                    }} />
                             </label>
                             <label>
                                 Data inicial
@@ -358,6 +376,10 @@ export function ResourcePage({
                                 />{" "}
                                 Mostrar pagos
                             </label>
+                            <button type="button" className="filter-button reset-settlement-filters" onClick={() => {
+                                onSearch("");
+                                onLancamentoFiltersChange({ planos: [], formaPagamento: "", tipo: "todos", dataInicial: "", dataFinal: "", mostrarEmAberto: true, mostrarPagos: true });
+                            }}><Icon name="filterClear" size={16} /> Limpar filtros</button>
                         </div>
                     </div>
                 )}

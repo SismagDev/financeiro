@@ -22,6 +22,10 @@ export function accountOption(row: Row, personName = row.pessoa_nome): ComboboxO
     ]);
 }
 
+export function planOption(row: Row, showCompany: boolean): ComboboxOption {
+    return [String(row.id), showCompany ? `${row.descricao} · ${row.empresa_identificador}` : String(row.descricao)];
+}
+
 export function bankOption(row: Row): ComboboxOption {
     return optionWithColumns(String(row.id), [
         String(row.descricao || "Banco"), String(row.agencia || ""), String(row.conta || ""),

@@ -6,6 +6,7 @@ type Props = {
     options: ComboboxOption[];
     name?: string;
     value?: string;
+    multiple?: { values: string[]; onChange: (values: string[]) => void };
     defaultValue?: string;
     onChange?: (value: string) => void;
     required?: boolean;
@@ -22,7 +23,7 @@ type Props = {
     columns?: ComboboxColumn[];
 };
 
-export function Combobox({ options, name, value, defaultValue = "", onChange, required, disabled,
+export function Combobox({ options, name, value, multiple, defaultValue = "", onChange, required, disabled,
     allowCustom, placeholder = "Selecione uma opção", label, maxLength, onCreate, filterOption, emptyLabel = "Não selecionado", source, loadOptions, columns }: Props) {
     const id = useId();
     const input = useRef<HTMLInputElement>(null);
@@ -39,6 +40,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
     const [requestedPage, setRequestedPage] = useState(1);
     const remoteKey = JSON.stringify([source, query ?? ""]);
     const optionColumns = columns ?? remote?.columns;
+    const multi = Boolean(multiple);
     const columnCount = optionColumns?.length ?? 0;
     useLayoutEffect(() => {
         const list = results.current, control = input.current;
@@ -53,7 +55,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             const top = (viewport?.offsetTop ?? 0) + 16;
             const right = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 16;
             const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 24;
-            const columnWidth = columnCount * 150 * scale;
+            const columnWidth = Math.max(columnCount * 150, multi ? 260 : 0) * scale;
             const width = Math.min(Math.max(rect.width, columnWidth), Math.max(0, right - left));
             list.style.width = `${width / scale}px`;
             const below = Math.max(0, bottom - rect.bottom - 5);
@@ -83,7 +85,7 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             window.visualViewport?.removeEventListener("scroll", position);
             list.hidePopover();
         };
-    }, [open, disabled, columnCount]);
+    }, [open, disabled, columnCount, multi]);
     useLayoutEffect(() => {
         const list = results.current, option = list?.querySelector<HTMLElement>(".active");
         if (!list || !option) return;
@@ -125,10 +127,11 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             window.removeEventListener("blur", close);
         };
     }, [open]);
-    const current = value ?? selected;
+    const current = multiple ? multiple.values[0] ?? "" : value ?? selected;
     const available = source && loadOptions ? (remote?.key === remoteKey ? remote.options : []) : options;
     const loadingOptions = pending || Boolean(source && loadOptions && remote?.key !== remoteKey && !error);
-    const selectedLabel = [...options, ...(remote?.options || [])].find(([key]) => key === current)?.[1]
+    const selectedLabel = multiple && multiple.values.length > 1 ? `${multiple.values.length} selecionados` :
+        [...options, ...(remote?.options || [])].find(([key]) => key === current)?.[1]
         ?? (allowCustom || !current ? current : "Opção não localizada");
     const search = (query ?? "").trim().toLocaleLowerCase("pt-BR");
     const matches = available.filter(([key, text, cells]) => source && loadOptions ? true : filterOption ? filterOption(key, query ?? "") :
@@ -137,7 +140,12 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
     function change(next: string) { setSelected(next); onChange?.(next); }
     function choose(next: string) {
         input.current?.setCustomValidity(""); input.current?.focus();
-        change(next); setQuery(null); setRequestedPage(1); setOpen(false); setActive(-1);
+        if (multiple) {
+            const { values, onChange } = multiple;
+            onChange(!next ? [] : values.includes(next) ? values.filter(key => key !== next) : [...values, next]);
+            if (next) return;
+        } else change(next);
+        setQuery(null); setRequestedPage(1); setOpen(false); setActive(-1);
     }
     function keyboard(event: KeyboardEvent<HTMLInputElement>) {
         if (event.key === "Escape" && open) { event.preventDefault(); setActive(-1); input.current?.setCustomValidity(""); setOpen(false); setQuery(null); setRequestedPage(1); }
@@ -159,17 +167,21 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             <input ref={input} type="search" id={id} role="combobox" aria-label={label} aria-expanded={open}
                 aria-controls={id + "-results"} aria-autocomplete="list"
                 aria-activedescendant={open && matches[active] ? id + "-option-" + active : undefined}
-                autoComplete="off" placeholder={placeholder} disabled={disabled} required={required}
-                maxLength={maxLength} value={query ?? selectedLabel}
+                autoComplete="off" placeholder={multiple && open ? "Buscar..." : placeholder} disabled={disabled} required={required}
+                maxLength={maxLength} value={query ?? (multiple && open ? "" : selectedLabel)}
                 onFocus={() => { setOpen(true); setRequestedPage(1); setActive(-1); }} onClick={() => setOpen(true)} onKeyDown={keyboard}
                 onChange={event => {
                     setQuery(event.target.value); setRequestedPage(1); setOpen(true); setActive(-1);
+                    if (multiple) return;
                     // Apenas valores livres podem ser enviados sem escolher uma sugestão.
                     change(allowCustom ? event.target.value : "");
                     event.currentTarget.setCustomValidity(!allowCustom && event.target.value ? "Selecione uma opção da lista." : "");
                 }} onBlur={event => event.currentTarget.setCustomValidity("")} />
-            {(query ?? selectedLabel) && !disabled && <button type="button" className="search-clear combobox-clear" aria-label={"Limpar " + (label || "seleção")}
-                onClick={() => choose("")}><Icon name="close" size={15} /></button>}
+            {(multiple ? query || selectedLabel : query ?? selectedLabel) && !disabled && <button type="button" className="search-clear combobox-clear" aria-label={"Limpar " + (label || "seleção")}
+                onClick={() => {
+                    if (multiple && query) { setQuery(""); setRequestedPage(1); setActive(-1); input.current?.focus(); }
+                    else choose("");
+                }}><Icon name="close" size={15} /></button>}
             <button type="button" className="combobox-toggle" aria-label={"Abrir opções: " + (label || placeholder)} disabled={disabled}
                 onClick={() => { input.current?.focus(); setQuery(null); setActive(-1); setRequestedPage(1); setOpen(!open); }}><Icon name="chevron" size={23} /></button>
         </div>
@@ -177,14 +189,14 @@ export function Combobox({ options, name, value, defaultValue = "", onChange, re
             {optionColumns && matches.some(([, , cells]) => cells) && <div className="combobox-column-row combobox-column-heading" aria-hidden="true">
                 {optionColumns.map(column => <span key={column.label}>{column.label}</span>)}
             </div>}
-            <div id={id + "-results"} role="listbox" aria-label={label || placeholder}>
+            <div id={id + "-results"} role="listbox" aria-multiselectable={multi || undefined} aria-label={label || placeholder}>
                 {!required && <button type="button" role="option" aria-selected={!current} onClick={() => choose("")}>{emptyLabel}</button>}
                 {matches.map(([key, text, cells], index) => {
                     const row = optionColumns && cells ? optionColumns.map((column, index) => ({ label: column.label, value: cells[index] || "—" })) : undefined;
-                    return <button type="button" role="option" aria-selected={current === key}
+                    return <button type="button" role="option" aria-selected={multiple ? multiple.values.includes(key) : current === key}
                         aria-label={row ? text : undefined} aria-description={row?.map(cell => `${cell.label}: ${cell.value}`).join(" · ")}
                         className={[index === active ? "active" : "", row ? "combobox-column-row" : ""].filter(Boolean).join(" ")}
-                        id={id + "-option-" + index} key={key} onClick={() => choose(key)}>
+                        id={id + "-option-" + index} key={key} onMouseDown={multi ? event => event.preventDefault() : undefined} onClick={() => choose(key)}>
                         {row ? row.map(cell => <span key={cell.label}>{cell.value}</span>) : text}
                     </button>;
                 })}

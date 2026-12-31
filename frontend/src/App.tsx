@@ -247,7 +247,7 @@ function App({ logout }: { logout: () => void }) {
     const [settlementFilters, setSettlementFilters] = useState({
         ...initialPeriod, formaPagamento: "", mostrarRecebimentos: true, mostrarPagamentos: true,
     });
-    const [personFilters, setPersonFilters] = useState({ mostrarClientes: true, mostrarFornecedores: true });
+    const [personFilters, setPersonFilters] = useState({ mostrarClientes: true, mostrarFornecedores: true, mostrarInativos: false });
     const [settlementOverlay, setSettlementOverlay] = useState(false);
     const [createdSettlementAccount, setCreatedSettlementAccount] = useState<Row | null>(null);
     const [zoom, setZoom] = useState(() => { try { const value = Number(localStorage.getItem("fluxo-zoom")); return [80,90,100,110,120].includes(value) ? value : 100; } catch { return 100; } });
@@ -427,6 +427,7 @@ function App({ logout }: { logout: () => void }) {
         if (page === "pessoas") {
             params.set("mostrar_clientes", String(personFilters.mostrarClientes));
             params.set("mostrar_fornecedores", String(personFilters.mostrarFornecedores));
+            if (!personFilters.mostrarInativos) params.set("ativo", "true");
         }
         const endpoint = page === "dashboard" ? "/lancamentos" : page === "caixa" ? "/caixa" : page === "baixas" ? "/movimentacoes" : resource?.endpoint;
         return page === "dashboard" ? `/lancamentos?resumo=dashboard&empresas=${scopeKey}&ano=${dashboardYear}` : endpoint ? endpoint + "?" + params : "";
@@ -480,7 +481,7 @@ function App({ logout }: { logout: () => void }) {
         const endpoint = resources.find(item => item.key === key)?.endpoint;
         if (!endpoint || !ids.length) return { options: [], hasMore: false };
         const params = new URLSearchParams({ pagina: String(nextPage), tamanho: "50", empresas: ids.join(","), busca: query, opcoes: descriptions ? "descricoes" : "true" });
-        if (source === "formasAtivas" || source === "funcionariosAtivos" || source.startsWith("formasBanco:")) params.set("ativo", "true");
+        if (source === "pessoas" || source === "formasAtivas" || source === "funcionariosAtivos" || source.startsWith("formasBanco:")) params.set("ativo", "true");
         if (source.startsWith("formasBanco:")) params.set("banco_id", source.slice("formasBanco:".length));
         if (source.startsWith("planos:")) params.set("tipo_conta", source.split(":")[1]);
         if (source.startsWith("descricoes:")) params.set("plano_conta_id", source.slice("descricoes:".length));
@@ -643,7 +644,7 @@ function App({ logout }: { logout: () => void }) {
         }
         for (const field of resource.fields) {
             const value = form.get(field.name);
-            if (resource.key === "funcionarios" && field.name === "ativo" && modal === "create") continue;
+            if (field.name === "ativo" && modal === "create") continue;
             if (field.type === "checkbox") payload[field.name] = value === "on";
             else if (["observacoes", "razao_social", "endereco", "responsavel_nome", "responsavel_cpf", "email", "num_doc", "agencia", "conta", "cpf", "contato"].includes(field.name)) payload[field.name] = String(value || "").trim() || null;
             else if (resource.key === "formas" && field.name === "descricao") payload.descricao = String(value || "").trim() || null;
@@ -1427,7 +1428,9 @@ function App({ logout }: { logout: () => void }) {
                             ) : (
                                 <div className={modal === "edit" && resource?.key === "lancamentos" ? "account-edit-layout" : undefined}>
                                 <form onSubmit={saveRecord} className="record-form">
-                                    {modal === "create" && resource?.key === "lancamentos" && selectedRow && <p className="field-hint clone-notice">Cópia independente, sem baixas. Revise os dados e o vencimento antes de gravar.</p>}
+                            {modal === "create" && resource?.key === "lancamentos" && selectedRow && <p className="field-hint clone-notice">
+                                Cópia independente, sem baixas. {selectedRow.pessoa_ativa === false && "A pessoa da conta original está inativa e não foi copiada. "}Revise os dados e o vencimento antes de gravar.
+                            </p>}
                                     {modal === "create" && resource?.key !== "lancamentos" && <CompanySelect companies={selectedCompanies} visible={companies.length > 1}
                                         value={formCompanyId} onChange={changeFormCompany} disabled={busy} form />}
                                     {resource && (

@@ -62,8 +62,8 @@ type Props = {
     hasSettlements: (row: Row) => boolean;
     lancamentoFilters?: Filters;
     onLancamentoFiltersChange?: (filters: Filters) => void;
-    personFilters?: { mostrarClientes: boolean; mostrarFornecedores: boolean };
-    onPersonFiltersChange?: (filters: { mostrarClientes: boolean; mostrarFornecedores: boolean }) => void;
+    personFilters?: { mostrarClientes: boolean; mostrarFornecedores: boolean; mostrarInativos: boolean };
+    onPersonFiltersChange?: (filters: { mostrarClientes: boolean; mostrarFornecedores: boolean; mostrarInativos: boolean }) => void;
     paymentForms: Row[];
     plans: Row[];
     planScope: string;
@@ -290,6 +290,8 @@ export function ResourcePage({
                             onChange={event => onPersonFiltersChange({ ...personFilters, mostrarClientes: event.target.checked })} /> Mostrar clientes</label>
                         <label className="paid-filter"><input type="checkbox" checked={personFilters.mostrarFornecedores}
                             onChange={event => onPersonFiltersChange({ ...personFilters, mostrarFornecedores: event.target.checked })} /> Mostrar fornecedores</label>
+                        <label className="paid-filter"><input type="checkbox" checked={personFilters.mostrarInativos}
+                            onChange={event => onPersonFiltersChange({ ...personFilters, mostrarInativos: event.target.checked })} /> Mostrar inativos</label>
                     </div>}
                 {personFilters && Number(meta.sem_vinculo) > 0 && <p className="legacy-people-note" role="status">
                     Há {meta.sem_vinculo} pessoa(s) antiga(s) sem vínculo. Com os dois filtros marcados, edite esses cadastros para indicar cliente ou fornecedor.
@@ -464,6 +466,8 @@ export function ResourcePage({
                                             ) : key === "banco_id" && row.banco_descricao ? (<span>{row.banco_descricao}</span>
                                             ) : key === "forma_pagamento_id" && row.forma_pagamento_descricao ? (
                                                 <span>{row.forma_pagamento_descricao}</span>
+                                            ) : resource.key === "pessoas" && key === "nome" && row.ativo === false ? (
+                                                <span title={String(row.nome)}><Status value="false" /> {row.nome}</span>
                                             ) : resource.key === "pessoas" && ["documento", "responsavel_cpf"].includes(key) ? (
                                                 <span title={formatDocument(row[key])}>{formatDocument(row[key])}</span>
                                             ) : key === "observacoes" ? (

@@ -85,6 +85,47 @@ async function run() {
             finally { await client.query("ROLLBACK TO SAVEPOINT audit_case"); await client.query("RELEASE SAVEPOINT audit_case"); }
         }
         const a = fixtures[0]!, b = fixtures[1]!, outsider = fixtures[2]!;
+        for (const [cliente, fornecedor] of [[true, false], [false, true], [true, true]] as const) {
+            await scenario(`Pessoa ativa/inativa: cliente=${cliente}, fornecedor=${fornecedor}`, async () => {
+                const send = (path: string, method = "GET", body?: Body) => request(path, method, body, a.empresa);
+                const person = "/pessoas/" + a.pessoa;
+                const other = await send("/pessoas", "POST", { nome: "Outra pessoa", cliente, fornecedor });
+                assert.equal(other.status, 201);
+                const otherPath = "/pessoas/" + other.body.id;
+                assert.equal((await send(otherPath)).body.data.ativo, true);
+                assert.equal((await send(otherPath, "PATCH", { ativo: false })).status, 200);
+                assert.equal((await send(person, "PATCH", { cliente, fornecedor })).status, 200);
+                assert.equal((await send(person, "PATCH", { ativo: false })).status, 200);
+                const filter = `/pessoas?busca=auditoria&mostrar_clientes=${cliente}&mostrar_fornecedores=${fornecedor}`;
+                assert.equal((await send(filter + "&ativo=true")).body.meta.total, 0);
+                assert.equal((await send(filter)).body.meta.total, 1);
+                for (const tipo of ["pagar", "receber"] as const) {
+                    const input = { tipo, descricao: "Nova", valor: 100, data_vencimento: "2026-10-20", pessoa_id: a.pessoa };
+                    const path = "/lancamentos/" + a[tipo];
+                    for (const response of [
+                        await send("/lancamentos", "POST", input),
+                        await send("/lancamentos/parcelado", "POST", { ...input, parcelas: 2 }),
+                        await send(path, "PATCH", { pessoa_id: other.body.id }),
+                    ]) {
+                        assert.equal(response.status, 400);
+                        assert.match(response.body.message, /Pessoa inativa/);
+                    }
+                    assert.equal((await send(path, "PATCH", { descricao: "Editada", pessoa_id: a.pessoa })).status, 200);
+                    const saved = (await send(path)).body.data;
+                    assert.equal(saved.pessoa_id, a.pessoa);
+                    assert.equal(saved.pessoa_ativa, false);
+                    assert.equal(saved.descricao, "Editada");
+                    assert.equal((await send(path + "/baixar", "POST", { forma_pagamento_id: a.forma, valor: 10 })).status, 201);
+                }
+                assert.equal((await send(person, "PATCH", { ativo: true })).status, 200);
+                const restored = (await send(person)).body.data;
+                assert.deepEqual([restored.ativo, restored.cliente, restored.fornecedor], [true, cliente, fornecedor]);
+                for (const tipo of ["pagar", "receber"]) {
+                    assert.equal((await send("/lancamentos", "POST", { tipo, descricao: "Nova", valor: 100,
+                        data_vencimento: "2026-10-20", pessoa_id: a.pessoa })).status, 201);
+                }
+            });
+        }
         const configs = [
             { path: "/pessoas", table: "pessoas", id: "pessoa", create: (_f: Fixture): Body => ({ nome: "Pessoa nova", cliente: true }), patch: { nome: "Pessoa editada" } },
             { path: "/bancos", table: "bancos", id: "banco", create: (_f: Fixture): Body => ({ descricao: "Banco novo" }), patch: { descricao: "Banco editado" } },

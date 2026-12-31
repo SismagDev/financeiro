@@ -80,6 +80,14 @@ test("data histórica ausente ou inválida deixa conta inteira e baixas detalhad
     }
 });
 
+test("contas de cliente inativo ficam pendentes na prévia da importação", () => {
+    const input = accessFixture();
+    input.arquivos["pessoas.txt"] = input.arquivos["pessoas.txt"].replace('"Cliente com conta";"";"1"', '"Cliente com conta";"";"0"');
+    const plan = prepareImport(input);
+    assert.deepEqual(plan.contas.map(account => account.input.tipo), ["pagar"]);
+    assert.equal(plan.pendencias.filter(issue => issue.motivo.includes("Cliente 1 inativo")).length, 2);
+});
+
 test("cliente sem nome não é cadastrado e suas contas válidas ficam sem pessoa", () => {
     const input = accessFixture();
     input.arquivos["pessoas.txt"] = input.arquivos["pessoas.txt"].replace('"Cliente com conta"', '""');

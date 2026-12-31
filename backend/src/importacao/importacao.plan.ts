@@ -136,7 +136,9 @@ export function prepareImport(input: ImportInput): ImportPlan {
             if (tipo === "receber" && row.Ident_Cliente && row.Ident_Cliente !== "0") {
                 if (namelessPeople.has(row.Ident_Cliente)) clienteSemNome = row.Ident_Cliente;
                 else {
-                    if (!personInputs.has(row.Ident_Cliente)) throw new SettlementError(`Cliente ${row.Ident_Cliente} ausente ou inválido`);
+                    const person = personInputs.get(row.Ident_Cliente);
+                    if (!person) throw new SettlementError(`Cliente ${row.Ident_Cliente} ausente ou inválido`);
+                    if (person.ativo === false) throw new SettlementError(`Cliente ${row.Ident_Cliente} inativo. Conta não importada.`);
                     personId = importId(company, "pessoas", row.Ident_Cliente);
                 }
             }

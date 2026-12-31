@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { pool } from "../db";
+import { validateLaunchPerson } from "../lancamentos/lancamentos.service";
 import { hashPassword } from "./passwords";
 
 const demoEmail = "demo@fluxo.local";
@@ -96,6 +97,7 @@ async function run() {
                 [empresaId, descricao, dueDate],
             );
             if (found.rows[0]) return found.rows[0].id;
+            await validateLaunchPerson(client, empresaId, pessoaId);
             const result = await client.query<{ id: string }>(
                  `INSERT INTO lancamentos (empresa_id, descricao, valor, tipo, status, data_vencimento, pessoa_id, banco_id)
                   VALUES ($1, $2, $3, $4, 'pendente', $5, $6, $7) RETURNING id`,

@@ -210,7 +210,7 @@ export function ResourcePage({
     const page = meta.pagina;
     const pageCount = meta.paginas;
     const totals = { pagar: Number(meta.pagar || 0), receber: Number(meta.receber || 0) };
-    const sortable = ["lancamentos", "baixas"].includes(resource.key);
+    const sortable = ["lancamentos", "baixas", "pessoas"].includes(resource.key);
     const columnClass = (key: string) => [
         ["valor", "saldo"].includes(key) ? "align-right" : "",
         key === "numero" ? "account-number" : "",

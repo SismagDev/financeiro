@@ -7,7 +7,7 @@ type Cell = string | number | null;
 export type Report = {
     title: string;
     context: string[];
-    columns: { label: string; money?: boolean; nowrap?: boolean }[];
+    columns: { label: string; money?: boolean; nowrap?: boolean; contact?: "document" | "email" }[];
     rows: Cell[][];
     balances?: [string, number][];
 };
@@ -40,9 +40,12 @@ export function buildReport(kind: ReportKind, rows: Row[], companies: Company[],
         return {
             title: type === "pagar" ? "Listagem de Contas a Pagar" : type === "receber" ? "Listagem de Contas a Receber" : "Listagem de Contas",
             context,
-            columns: [...labels("Empresa", "Tipo"), { label: "Vencimento", nowrap: true }, ...labels("Pessoa", "Descrição", "Documento", "Instituição", "Plano de contas"), { label: "Competência", nowrap: true }, ...labels("Situação"), ...values("Valor líquido", "Saldo")],
+            columns: [...labels("Empresa", "Tipo"), { label: "Vencimento", nowrap: true }, ...labels("Pessoa"),
+                { label: "CPF/CNPJ", contact: "document", nowrap: true }, { label: "E-mail", contact: "email" },
+                ...labels("Descrição", "Documento", "Instituição", "Plano de contas"), { label: "Competência", nowrap: true }, ...labels("Situação"), ...values("Valor líquido", "Saldo")],
             rows: rows.map(row => [companyName(row.empresa_id), row.tipo === "receber" ? "A receber" : "A pagar", reportDate(row.data_vencimento),
-                caption(row.pessoa_nome), caption(row.descricao), caption(row.num_doc), institutionLabel(row), caption(row.plano_conta_descricao), competenceLabel(row.competencia),
+                caption(row.pessoa_nome), caption(row.pessoa_documento).replace(/[./\s-]/g, ""), caption(row.pessoa_email).trim(),
+                caption(row.descricao), caption(row.num_doc), institutionLabel(row), caption(row.plano_conta_descricao), competenceLabel(row.competencia),
                 statuses[caption(row.status)] || caption(row.status), netAmount(row), amount(row.saldo)]),
         };
     }
@@ -83,15 +86,20 @@ export function buildReport(kind: ReportKind, rows: Row[], companies: Company[],
     };
 }
 
-export function formatReportCell(value: Cell, money?: boolean) {
+export function formatReportCell(value: Cell, { money, contact }: Report["columns"][number]) {
+    if (contact && !value) return "";
     return typeof value === "number" && money ? reportMoney(value) : value === "" || value === null ? "—" : String(value);
 }
 
 export function reportCsv(report: Report) {
-    function quote(value: Cell) {
+    function quote(value: Cell, index: number) {
         const content = typeof value === "number"
             ? value.toLocaleString("pt-BR", { useGrouping: false, maximumFractionDigits: 2 })
             : value ?? "";
+        // O Excel remove zeros mesmo entre aspas. Só permita constantes de texto compostas por dígitos.
+        if (report.columns[index]?.contact === "document" && /^(?:\d{11}|\d{14})$/.test(content)) {
+            return `"=""${content}"""`;
+        }
         const safe = typeof value === "string" && /^(?:[\t\r\n]|\s*[=+@-])/.test(content) ? "'" + content : content;
         return '"' + safe.replaceAll('"', '""') + '"';
     }
@@ -134,6 +142,10 @@ export function printReport(report: Report, receipt = false) {
         .nowrap { white-space: nowrap }
         .money { text-align: right; white-space: nowrap }
         .signature { margin-top: 46px; border-top: 1px solid; padding-top: 6px; width: 65mm }`;
+    if (report.columns.some(column => column.contact)) {
+        style.textContent += `body { margin: 0 } table { font-size: 10px }
+            th, td { padding: 4px 3px } .email { width: 13% }`;
+    }
     target.head.append(style);
     const title = target.createElement("h1");
     title.textContent = report.title;
@@ -145,6 +157,7 @@ export function printReport(report: Report, receipt = false) {
         const cell = target.createElement("th");
         cell.textContent = column.label;
         if (column.money) cell.className = "money";
+        else if (column.contact === "email") cell.className = "email";
         header.append(cell);
     }
     const body = table.createTBody();
@@ -153,7 +166,7 @@ export function printReport(report: Report, receipt = false) {
         row.forEach((value, index) => {
             const cell = element.insertCell();
             const { money, nowrap } = report.columns[index];
-            cell.textContent = formatReportCell(value, money);
+            cell.textContent = formatReportCell(value, report.columns[index]);
             if (money) cell.className = "money";
             else if (nowrap) cell.className = "nowrap";
         });

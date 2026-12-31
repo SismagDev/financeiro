@@ -62,14 +62,14 @@ export const settlementsSql = (scope = "$1", cash = false) => ["movimentacoes", 
     WHERE t.empresa_id=ANY(${scope}::uuid[]) AND ponta.data IS NOT NULL AND t.estornada_em IS NULL
       AND (e.caixa_data_inicio IS NULL OR ponta.data>=e.caixa_data_inicio)` : "");
 
-const launchColumns = `SELECT l.*, p.nome AS pessoa_nome, pc.descricao AS plano_conta_descricao, b.descricao AS banco_descricao,
+const launchColumns = (report = false) => `SELECT l.*, p.nome AS pessoa_nome,${report ? " p.documento AS pessoa_documento, p.email AS pessoa_email," : ""} pc.descricao AS plano_conta_descricao, b.descricao AS banco_descricao,
     GREATEST(0, l.valor - COALESCE(l.desconto, 0) + COALESCE(l.acrescimo, 0) - COALESCE(s.total, 0)) AS saldo,
     COALESCE(s.total, 0) AS total_baixado, COALESCE(s.total_liquido, 0) AS total_baixado_liquido,
     COALESCE(s.quantidade, 0) AS quantidade_baixas, s.data_ultima_baixa
     FROM lancamentos l LEFT JOIN pessoas p ON p.id = l.pessoa_id AND p.empresa_id = l.empresa_id
     LEFT JOIN planos_contas pc ON pc.id = l.plano_conta_id AND pc.empresa_id = l.empresa_id
     LEFT JOIN bancos b ON b.id = l.banco_id AND b.empresa_id = l.empresa_id`;
-const launchesSql = `${launchColumns}
+const launchesSql = `${launchColumns()}
     LEFT JOIN (SELECT empresa_id, lancamento_id, SUM(valor) AS total, SUM(valor_liquido) AS total_liquido, COUNT(*) AS quantidade, MAX(data) AS data_ultima_baixa
         FROM (SELECT empresa_id, lancamento_id, valor + desconto - acrescimo AS valor, valor AS valor_liquido, data_movimentacao AS data FROM movimentacoes WHERE empresa_id = ANY($1::uuid[])
               UNION ALL SELECT empresa_id, lancamento_id, valor + desconto - acrescimo, valor, data_recebimento FROM recebimentos WHERE empresa_id = ANY($1::uuid[])) s
@@ -78,7 +78,7 @@ const launchesSql = `${launchColumns}
 
 // Nas listagens os filtros de conta reduzem os lançamentos antes de consultar suas baixas.
 // O dashboard mantém a agregação por empresa para consultar todo o conjunto uma única vez.
-const launchesListSql = `${launchColumns} LEFT JOIN LATERAL (
+const launchesListSql = (report: boolean) => `${launchColumns(report)} LEFT JOIN LATERAL (
     SELECT SUM(valor) AS total, SUM(valor_liquido) AS total_liquido, COUNT(*) AS quantidade, MAX(data) AS data_ultima_baixa FROM (
         SELECT valor + desconto - acrescimo AS valor, valor AS valor_liquido, data_movimentacao AS data FROM movimentacoes WHERE empresa_id = l.empresa_id AND lancamento_id = l.id
         UNION ALL SELECT valor + desconto - acrescimo, valor, data_recebimento FROM recebimentos WHERE empresa_id = l.empresa_id AND lancamento_id = l.id
@@ -99,7 +99,7 @@ export function buildList(config: Config, query: ListQuery, ids: string[], exact
         FROM lancamentos l LEFT JOIN pessoas p ON p.id = l.pessoa_id AND p.empresa_id = l.empresa_id
         LEFT JOIN planos_contas pc ON pc.id = l.plano_conta_id AND pc.empresa_id = l.empresa_id
         WHERE l.empresa_id = ANY($1::uuid[])${descriptionPlan} ${query.opcoes === "descricoes" ? "ORDER BY lower(btrim(l.descricao)), l.id" : ""}`;
-    const source = config.source ?? (launches ? query.opcoes ? launchOptions : launchesListSql : settlements ? settlementsSql("$1", cash) : `SELECT t.*${config.table === "formas_pagamento" ? `, b.descricao AS banco_descricao, ${rotuloForma("t")} AS forma_rotulo` : ""}
+    const source = config.source ?? (launches ? query.opcoes ? launchOptions : launchesListSql(!!query.relatorio) : settlements ? settlementsSql("$1", cash) : `SELECT t.*${config.table === "formas_pagamento" ? `, b.descricao AS banco_descricao, ${rotuloForma("t")} AS forma_rotulo` : ""}
         FROM ${config.table} t ${config.table === "formas_pagamento" ? "LEFT JOIN bancos b ON b.id = t.banco_id AND b.empresa_id = t.empresa_id" : ""}
         WHERE t.empresa_id = ANY($1::uuid[])`);
     if (!settlements) {

@@ -6,6 +6,11 @@ export function cloneAccountValues(account: Row): Row {
     const values = Object.fromEntries(["empresa_id", "tipo", "pessoa_id", "pessoa_nome", "plano_conta_id", "plano_conta_descricao", "banco_id", "banco_descricao",
         "descricao", "num_doc", "data_vencimento", "competencia", "observacoes"]
         .map(field => [field, account[field]]));
+    if (account.pessoa_ativa === false) {
+        values.pessoa_ativa = false;
+        values.pessoa_id = null;
+        values.pessoa_nome = null;
+    }
     // O cadastro atual informa o valor líquido; ajustes históricos permanecem na origem.
     return { ...values, valor: netAmount(account) };
 }

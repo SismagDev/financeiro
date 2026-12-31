@@ -27,6 +27,13 @@ export function installmentCompetence(value: string, index = 0) {
     return date.toISOString().slice(0, 10);
 }
 
+export async function validateLaunchPerson(client: PoolClient, empresaId: string, pessoaId: string) {
+    const result = await client.query<{ ativo: boolean }>(
+        "SELECT ativo FROM pessoas WHERE empresa_id = $1 AND id = $2 FOR SHARE", [empresaId, pessoaId]);
+    if (!result.rowCount) throw new SettlementError("Uma referência não existe ou pertence a outra empresa");
+    if (!result.rows[0]!.ativo) throw new SettlementError("Pessoa inativa. Reative o cadastro ou selecione outra pessoa para a conta.");
+}
+
 export async function createLaunches(empresaId: string, input: LaunchInput, transactionClient?: PoolClient, importId?: string) {
     const client = transactionClient ?? await pool.connect();
     try {
@@ -47,6 +54,10 @@ export async function createLaunches(empresaId: string, input: LaunchInput, tran
             if (!input[field]) continue;
             if (isHistoricalRecord(empresaId, table, input[field]) && !(transactionClient && importId))
                 throw new SettlementError("Cadastro reservado à importação");
+            if (field === "pessoa_id") {
+                await validateLaunchPerson(client, empresaId, input[field]);
+                continue;
+            }
             const result = await client.query(`SELECT 1 FROM ${table} WHERE empresa_id = $1 AND id = $2${field === "plano_conta_id" ? " AND tipo IN ('ambos', $3) FOR SHARE" : ""}`,
                 field === "plano_conta_id" ? [empresaId, input[field], input.tipo] : [empresaId, input[field]]);
             if (!result.rowCount) throw new SettlementError("Uma referência não existe ou pertence a outra empresa" + (field === "plano_conta_id" ? ", ou o plano é incompatível com o tipo da conta" : ""));
@@ -124,10 +135,10 @@ export async function updateLaunch(empresaId: string, id: string, input: Partial
     try {
         await client.query("BEGIN");
         const found = await client.query<LaunchAmounts & {
-            tipo: "pagar" | "receber"; plano_conta_id: string | null;
+            tipo: "pagar" | "receber"; plano_conta_id: string | null; pessoa_id: string | null;
             grupo_parcelamento_id: string | null; numero_parcela: number | null; total_parcelas: number | null;
         }>(
-            `SELECT valor, desconto, acrescimo, tipo, status, plano_conta_id, grupo_parcelamento_id, numero_parcela, total_parcelas
+            `SELECT valor, desconto, acrescimo, tipo, status, plano_conta_id, pessoa_id, grupo_parcelamento_id, numero_parcela, total_parcelas
              FROM lancamentos WHERE empresa_id = $1 AND id = $2 FOR UPDATE`, [empresaId, id]);
         const previous = found.rows[0];
         if (!previous) throw new SettlementError("Registro não encontrado", 404);
@@ -136,6 +147,10 @@ export async function updateLaunch(empresaId: string, id: string, input: Partial
         for (const [field, table] of [["pessoa_id", "pessoas"], ["banco_id", "bancos"], ["plano_conta_id", "planos_contas"]] as const) {
             if (!input[field]) continue;
             if (isHistoricalRecord(empresaId, table, input[field])) throw new SettlementError("Cadastro reservado à importação");
+            if (field === "pessoa_id") {
+                if (input[field].toLowerCase() !== previous.pessoa_id) await validateLaunchPerson(client, empresaId, input[field]);
+                continue;
+            }
             if (field === "plano_conta_id") continue;
             if (!(await client.query(`SELECT 1 FROM ${table} WHERE empresa_id = $1 AND id = $2`, [empresaId, input[field]])).rowCount)
                 throw new SettlementError("Uma referência não existe ou pertence a outra empresa");

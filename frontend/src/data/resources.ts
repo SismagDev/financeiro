@@ -74,6 +74,7 @@ export const resources: Resource[] = [
             { name: "responsavel_cpf", label: "CPF do responsável", icon: "document", maxLength: 14 },
             { name: "cliente", label: "É cliente", type: "checkbox" },
             { name: "fornecedor", label: "É fornecedor", type: "checkbox" },
+            { name: "ativo", label: "Pessoa ativa", type: "checkbox", wide: true },
             { name: "observacoes", label: "Observações", type: "textarea", wide: true },
         ],
         columns: [

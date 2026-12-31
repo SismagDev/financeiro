@@ -63,7 +63,7 @@ export const settlementsSql = (scope = "$1", cash = false) => ["movimentacoes", 
     WHERE t.empresa_id=ANY(${scope}::uuid[]) AND ponta.data IS NOT NULL AND t.estornada_em IS NULL
       AND (e.caixa_data_inicio IS NULL OR ponta.data>=e.caixa_data_inicio)` : "");
 
-const launchColumns = (report = false) => `SELECT l.*, p.nome AS pessoa_nome,${report ? " p.documento AS pessoa_documento, p.email AS pessoa_email," : ""} pc.descricao AS plano_conta_descricao, b.descricao AS banco_descricao,
+const launchColumns = (report = false) => `SELECT l.*, p.nome AS pessoa_nome, p.ativo AS pessoa_ativa,${report ? " p.documento AS pessoa_documento, p.email AS pessoa_email," : ""} pc.descricao AS plano_conta_descricao, b.descricao AS banco_descricao,
     GREATEST(0, l.valor - COALESCE(l.desconto, 0) + COALESCE(l.acrescimo, 0) - COALESCE(s.total, 0)) AS saldo,
     COALESCE(s.total, 0) AS total_baixado, COALESCE(s.total_liquido, 0) AS total_baixado_liquido,
     COALESCE(s.quantidade, 0) AS quantidade_baixas, s.data_ultima_baixa

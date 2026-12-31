@@ -24,6 +24,9 @@ test("clone preserva dados editáveis e líquido sem identidade, histórico ou g
         importacao_id: "importada", quantidade_baixas: 2, data_ultima_baixa: "2026-11-11" };
     const original = structuredClone(source);
     const clone = cloneAccountValues(source);
+    const withoutPerson = cloneAccountValues({ ...source, pessoa_ativa: false });
+    assert.equal(withoutPerson.pessoa_id, null);
+    assert.equal(withoutPerson.pessoa_nome, null);
     assert.deepEqual(source, original);
     assert.equal(clone.valor, 95);
     for (const field of ["id", "status", "saldo", "grupo_parcelamento_id", "numero_parcela", "total_parcelas", "importacao_id", "quantidade_baixas", "data_ultima_baixa", "desconto", "acrescimo"]) assert.equal(field in clone, false, field);
